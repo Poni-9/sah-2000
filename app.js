@@ -1,5 +1,6 @@
 import * as P from './plan.js';
 import * as D from './data.js';
+import { coachReport, coachPrompt } from './coach.js';
 
 const KEY = 'sah2000';
 const $ = s => document.querySelector(s);
@@ -40,6 +41,7 @@ async function refresh(quiet) {
   // en zapis ratinga na dan (samo iz profila, ne ročno vpisan): iz tega se računa dejanski tempo
   if (live.profile && (live.profile.rapid || live.profile.blitz)) { const iso = todayIso(), r = rating(); S.hist = (S.hist || []).filter(x => x.iso !== iso).concat({ iso, r }).slice(-800); save(); }
   live.loading = false; live.at = Date.now(); render();
+  coachAi(true); // novo AI poročilo samo, ko so se številke spremenile
 }
 
 /* ---------- pogledi ---------- */
@@ -61,6 +63,37 @@ function blockHtml(b, i) {
     <div class="actions">${links}</div></li>`;
 }
 
+function coachFacts() {
+  const t = live.today || {}, now = Date.now(), dayMs = 86400000;
+  const prev = live.days.filter(d => d.end <= now && d.puzzles >= 5)[0] || null;
+  const gToday = live.games.filter(g => g.when >= new Date().setHours(0, 0, 0, 0)).length + 0;
+  const liGames7 = live.days.filter(d => d.start >= now - 7 * dayMs).reduce((a, d) => a + d.games, 0);
+  const games7 = live.games.filter(g => g.when >= now - 7 * dayMs).length + liGames7;
+  return { puzzles: t.puzzles || 0, wins: t.wins || 0, pct: t.pct, before: t.before, after: t.after, medianSec: live.pz?.medianSec ?? null, activeMin: live.pz?.activeMin ?? null,
+    themes: (live.pz?.themes || []).filter(x => P.THEMES[x.key]).slice(0, 12), avgRating: live.pz?.avgRating ?? null, gamesToday: gToday + (t.games || 0), games7: (S.user || liName()) ? games7 : null,
+    prev: prev ? { puzzles: prev.puzzles, pct: prev.pct } : null, planMin: +S.minutes || 45, done: doneCount(todayIso()) };
+}
+function coachHtml() {
+  if (!live.today) return '';
+  const f = coachFacts(), r = coachReport(f), sig = `${todayIso()}|${f.puzzles}|${f.wins}|${f.gamesToday}`;
+  const ai = S.coach && S.coach.sig === sig ? S.coach.text : '';
+  const list = (title, arr) => arr.length ? `<h3>${title}</h3><ul>${arr.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '';
+  return `<section class="panel coach ${r.grade}" data-sig="${esc(sig)}"><div class="row"><h2>Trener: ${esc(r.headline)}</h2></div>
+    ${ai ? `<div class="ai">${esc(ai)}</div><details><summary>Številke in pravila</summary>${list('Kako je šlo', r.went)}${list('Kaj to pomeni', r.means)}${list('Kaj izboljšaj', r.improve)}</details>`
+      : `${list('Kako je šlo', r.went)}${list('Kaj to pomeni', r.means)}${list('Kaj izboljšaj', r.improve)}`}
+    <div class="actions">${r.next ? `<a class="go" href="${esc(r.next.url)}" target="_blank" rel="noopener">${esc(r.next.label)}</a>` : ''}${S.gemKey ? `<button type="button" class="go second" id="coachAi">${ai ? 'Osveži AI poročilo' : 'AI poročilo trenerja'}</button>` : ''}</div>
+    <p class="msg" id="coachMsg"></p>
+    ${S.liToken ? '' : '<small>Brez Lichess žetona trener ne vidi tempa (sekunde na nalogo) in tem. Vpiši ga v Nastavitvah.</small>'}${S.gemKey ? '' : '<small>Z Gemini ključem v Nastavitvah dobiš še AI poročilo v prostem besedilu.</small>'}</section>`;
+}
+async function coachAi(auto) {
+  const el = document.querySelector('.coach'); if (!el || !S.gemKey || !live.today) return;
+  const f = coachFacts(), sig = el.dataset.sig;
+  if (auto && (S.coach?.sig === sig || (!f.puzzles && !f.gamesToday))) return;
+  const msg = $('#coachMsg'); if (msg) msg.textContent = 'Trener piše poročilo…';
+  try { const text = await D.askGemini(S.gemKey, S.gemModel, coachPrompt(f, coachReport(f), rating(), P.GOAL)); if (text) { S.coach = { sig, text }; save(); render(); } }
+  catch (err) { const m = $('#coachMsg'); if (m) m.textContent = err.message; }
+}
+
 function feedbackHtml() {
   const li = liName();
   if (!li) return `<section class="panel"><h2>Danes na Lichessu</h2><p class="note">Vpiši Lichess uporabniško ime v <a href="#nastavitve">Nastavitvah</a>, da tukaj vidiš, koliko nalog si rešil in kako natančno.</p></section>`;
@@ -79,7 +112,6 @@ function feedbackHtml() {
   return `<section class="panel fb"><div class="row"><h2>Danes na Lichessu</h2><button type="button" class="mini" id="fbRefresh">Osveži${when ? ' (' + when + ')' : ''}</button></div>
     <div class="stats"><div><b>${t.puzzles}</b><span>rešenih nalog</span></div><div><b>${t.wins}</b><span>pravilnih</span></div><div class="${cls}"><b>${t.pct == null ? '–' : t.pct + ' %'}</b><span>natančnost (cilj 80 %)</span></div>
     <div><b>${t.after ?? live.profile?.puzzle ?? '–'}</b><span>rating nalog${diff != null ? ` (${diff > 0 ? '+' : ''}${diff} danes)` : ''}</span></div></div>
-    <p class="verdict ${cls}">${esc(verdict)}</p>
     ${th.length ? `<table><thead><tr><th>Tema danes</th><th>Nalog</th><th>Pravilnih</th></tr></thead><tbody>${th.map(x => `<tr><td>${esc(P.THEMES[x.key][0])}</td><td>${x.n}</td><td>${x.pct} %</td></tr>`).join('')}</tbody></table>${live.pz.avgRating ? `<small>Povprečna težavnost današnjih nalog: ${live.pz.avgRating}.</small>` : ''}` : (S.liToken ? '' : `<small>Z Lichess žetonom v Nastavitvah vidiš tudi razčlenitev po temah.</small>`)}
     <small>Lichess šteje dan po času UTC (od 1.00 do 1.00 po našem zimskem času). Številke se osvežijo, ko se vrneš v aplikacijo.</small></section>`;
 }
@@ -100,6 +132,7 @@ function viewToday() {
       ${!S.user ? `<p class="note">Vpiši uporabniško ime v <a href="#nastavitve">Nastavitvah</a>, da se lekcije prilagodijo tvojemu ratingu in partijam.</p>` : ''}
     </header>
     ${feedbackHtml()}
+    ${coachHtml()}
     ${(() => { const n = P.dueMistakes(S.mistakes, iso).length; return n ? `<p class="note" id="dueNote">Najprej 5 minut: <a href="#napake">ponovi ${n} ${n === 1 ? 'svojo napako' : n === 2 ? 'svoji napaki' : n < 5 ? 'svoje napake' : 'svojih napak'}</a>, ki ${n === 1 ? 'je' : n === 2 ? 'sta' : n < 5 ? 'so' : 'je'} danes na vrsti. Lastne napake se ponavljajo v partijah, zato to prinese največ.</p>` : ''; })()}
     <ol class="blocks">${day.blocks.map(blockHtml).join('')}</ol>
     <div class="actions"><button type="button" class="go ok" id="doneNext">Opravljeno, daj naslednjo lekcijo</button><button type="button" class="go second" id="skipNext">Druga lekcija (brez štetja)</button></div>
@@ -298,6 +331,7 @@ function render() {
   document.querySelectorAll('.pick button').forEach(b => b.addEventListener('click', () => { S.nowMin = +b.dataset.min; save(); render(); }));
   $('#pushOn')?.addEventListener('click', enablePush);
   $('#fbRefresh')?.addEventListener('click', () => refresh());
+  $('#coachAi')?.addEventListener('click', () => coachAi(false));
   $('#aiReview')?.addEventListener('click', async () => {
     const out = $('#aiOut');
     if (!S.gemKey) { out.textContent = 'Za AI pregled vpiši Gemini ključ v Nastavitvah.'; return; }

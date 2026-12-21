@@ -79,18 +79,23 @@ export async function lichessToday(user) {
   return { today: t || { puzzles: 0, wins: 0, losses: 0, pct: null, before: null, after: null, games: 0 }, days };
 }
 
-// Današnje naloge po temah. Rabi osebni Lichess žeton s pravico puzzle:read.
+// Današnje naloge po temah in tempo reševanja. Rabi osebni Lichess žeton s pravico puzzle:read.
 export async function lichessPuzzleToday(token) {
-  const r = await fetch('https://lichess.org/api/puzzle/activity?max=200', { headers: { Authorization: `Bearer ${token}`, Accept: 'application/x-ndjson' } });
+  const r = await fetch('https://lichess.org/api/puzzle/activity?max=300', { headers: { Authorization: `Bearer ${token}`, Accept: 'application/x-ndjson' } });
   if (!r.ok) throw new Error(`${r.status} puzzle activity`);
   const start = new Date(); start.setUTCHours(0, 0, 0, 0);
-  const by = {}; let n = 0, sum = 0;
+  const by = {}, times = []; let n = 0, sum = 0;
   for (const line of (await r.text()).split('\n').filter(Boolean)) {
     const x = JSON.parse(line); if ((x.date || 0) < start.getTime()) continue;
-    n++; sum += x.puzzle?.rating || 0;
+    n++; sum += x.puzzle?.rating || 0; times.push(x.date);
     for (const th of x.puzzle?.themes || []) { const o = (by[th] ||= { key: th, n: 0, wins: 0 }); o.n++; if (x.win) o.wins++; }
   }
-  return { n, avgRating: n ? Math.round(sum / n) : null, themes: Object.values(by).map(o => ({ ...o, pct: Math.round(100 * o.wins / o.n) })).sort((a, b) => b.n - a.n) };
+  // tempo: razmiki med zaporednimi nalogami (premori nad 10 min ne štejejo)
+  times.sort((a, b) => a - b);
+  const gaps = []; for (let i = 1; i < times.length; i++) { const g = (times[i] - times[i - 1]) / 1000; if (g > 0 && g < 600) gaps.push(g); }
+  gaps.sort((a, b) => a - b);
+  return { n, avgRating: n ? Math.round(sum / n) : null, medianSec: gaps.length >= 3 ? Math.round(gaps[Math.floor(gaps.length / 2)]) : null, activeMin: gaps.length ? Math.round(gaps.reduce((a, b) => a + b, 0) / 60) : null,
+    themes: Object.values(by).map(o => ({ ...o, pct: Math.round(100 * o.wins / o.n) })).sort((a, b) => b.n - a.n) };
 }
 
 // Najšibkejše taktične teme zadnjih 30 dni. Rabi osebni Lichess žeton s pravico puzzle:read.

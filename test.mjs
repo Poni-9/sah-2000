@@ -23,3 +23,12 @@ console.log('ok', n, P.phaseFor(1500,'lichess').id, P.phaseFor(650,'chesscom').i
   const p3 = P.ratingPace([{ iso: '2026-12-21', r: 900 }, { iso: '2027-02-19', r: 880 }], '2027-02-19'); if (p3.months != null || p3.perMonth >= 0) throw new Error('padec: brez napovedi');
   console.log('ok ponavljanje in tempo');
 }
+
+{ const { coachReport } = await import('./coach.js');
+  const r = coachReport({ puzzles: 81, wins: 53, pct: 65, before: 1500, after: 1065, medianSec: 22, activeMin: 30, themes: [{ key: 'fork', n: 40, pct: 60 }, { key: 'pin', n: 10, pct: 90 }], gamesToday: 0, games7: 0, prev: null, planMin: 45 });
+  if (r.grade !== 'bad' || !r.next || !/fork/.test(r.next.url) || r.improve.length < 3 || r.improve.length > 4 || !r.means.some(x => /začetna vrednost/.test(x))) throw new Error('trener: slabo poročilo ' + JSON.stringify(r));
+  const e = coachReport({ puzzles: 0, wins: 0, pct: null, gamesToday: 0, games7: null, themes: [] });
+  if (e.grade !== 'none' || !e.improve.length) throw new Error('trener: prazen dan');
+  const g = coachReport({ puzzles: 20, wins: 17, pct: 85, before: 1100, after: 1120, medianSec: 60, activeMin: 20, themes: [], gamesToday: 1, games7: 3, prev: { puzzles: 30, pct: 70 }, planMin: 45 });
+  if (g.grade !== 'good' || g.improve.length) throw new Error('trener: dober dan ' + JSON.stringify(g));
+  console.log('ok trener'); }

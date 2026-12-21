@@ -97,3 +97,7 @@ code{font-size:13px}
 .stats .bad b,.verdict.bad{color:var(--bad)} .stats .good b,.verdict.good{color:var(--ok)} .stats .mid b{color:var(--accent)}
 .verdict{font-weight:600;font-size:15px}
 .mini{font:500 13px var(--body);padding:6px 10px;border-radius:8px;border:1px solid var(--line);background:transparent;color:var(--ink);cursor:pointer;white-space:nowrap}
+
+.coach{border-left:6px solid var(--line)} .coach.bad{border-left-color:var(--bad)} .coach.mid{border-left-color:var(--accent)} .coach.good{border-left-color:var(--ok)}
+.coach h3{margin:4px 0 0;font-size:14px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+.coach ul{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:4px;font-size:15px}
