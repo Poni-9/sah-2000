@@ -140,7 +140,7 @@ function viewSettings() {
       <div class="actions"><button class="go" type="submit">Shrani</button></div>
     </form>
     <section class="panel"><h2>Dnevno obvestilo</h2>
-      <p>Aplikacija ti vsak dan okoli 7.30 pošlje obvestilo z današnjo lekcijo. Na telefonu jo najprej dodaj na domači zaslon, potem vklopi obvestila.</p>
+      <p>Obvestilo za šah pride iz StudyLocka ob začetku bloka »Šah« v dnevnem planu in odpre to aplikacijo. Spodnji gumb je samo za ročni preizkus obvestil iz te aplikacije.</p>
       <div class="actions"><button class="go" id="pushOn" type="button">Vklopi obvestila na tej napravi</button></div>
       <div id="pushOut"></div>
     </section>`;

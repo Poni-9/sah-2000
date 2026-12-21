@@ -1,7 +1,6 @@
 name: Dnevno obvestilo
 on:
-  schedule:
-    - cron: '30 6 * * *'   # 7.30 po zimskem času (8.30 poleti)
+  # Brez urnika: čas šaha določa dnevni plan v StudyLocku, ki ob bloku »Šah« pošlje svoje obvestilo. Ročni zagon ostane za preizkus.
   workflow_dispatch:
 jobs:
   notify:
