@@ -280,13 +280,14 @@ function gameCardHtml() {
   const a = S.gan?.[g.url], st = anState[g.url];
   return `<a class="gamecard ${g.result}" href="#partije"><b>${resName(g)} proti ${esc(g.oppName)}</b><span data-ga="${esc(g.url)}">${a ? esc(gameSummary(g, a.found)) : esc(st?.msg || 'Analiziram…')}</span><i>Poglej analizo partije ›</i></a>`;
 }
+const PGN_FOLD = () => fold('pgn', 'Partije ni na seznamu? Prilepi PGN', `<p class="how">Partije proti računalniku ali z drugega računa: na chess.com odpri partijo, Share → PGN → Copy, in prilepi sem.</p><div id="analyzer"></div>`);
 function viewGames() {
   if (!S.user) return `<header class="top"><h1>Partije</h1><p>Vpiši, kje igraš, in aplikacija bo vsako odigrano partijo sama prebrala in analizirala.</p></header>
     <form class="panel" id="quickUser" autocomplete="off"><label for="quPlatform">Kje igraš</label><select id="quPlatform"><option value="chesscom">chess.com</option><option value="lichess">Lichess</option></select>
     <label for="quUser">Uporabniško ime tam</label><input id="quUser" placeholder="točno tako, kot je v profilu">
     <div class="actions"><button class="go" type="submit">Shrani in preberi partije</button></div></form>`;
   const games = live.games.filter(g => g.pgn).slice(0, 10);
-  if (!games.length) return `<header class="top"><h1>Partije</h1><p>${live.loading ? 'Berem partije…' : `Za uporabnika »${esc(S.user)}« ni najdenih partij v zadnjih dveh mesecih. Odigraj partijo in pritisni Osveži.`}</p></header><div class="actions"><button type="button" class="go second" id="fbRefresh">Osveži</button></div>`;
+  if (!games.length) return `<header class="top"><h1>Partije</h1><p>${live.loading ? 'Berem partije…' : `Za uporabnika »${esc(S.user)}« ni najdenih partij v zadnjih dveh mesecih. Partije proti računalniku (botom) chess.com ne objavi, zato jih prilepi spodaj.`}</p></header><div class="actions"><button type="button" class="go second" id="fbRefresh">Osveži</button></div>${PGN_FOLD()}`;
   return `<header class="top"><div class="row"><h1>Partije</h1><button type="button" class="mini" id="fbRefresh">Osveži</button></div><p>Zadnjih ${games.length}. Zadnjo analiziram sam, ostale na dotik. Napake gredo v zavihek Napake.</p></header>
     <ol class="blocks one">${games.map(g => {
       const a = S.gan?.[g.url], st = anState[g.url], open = openGame === g.url;
@@ -297,7 +298,7 @@ function viewGames() {
         <div class="actions">${a ? (a.found.length ? `<button type="button" class="go" data-open="${esc(g.url)}">${open ? 'Skrij napake' : 'Pokaži napake na šahovnici'}</button>` : '') : `<button type="button" class="go" data-an="${esc(g.url)}" ${st?.status === 'run' ? 'disabled' : ''}>Analiziraj</button>`}
           ${a && S.gemKey ? `<button type="button" class="go second" data-ai="${esc(g.url)}">AI povzetek partije</button>` : ''}<a class="go second" href="${esc(g.url)}" target="_blank" rel="noopener">Odpri partijo</a></div>
         <div class="ai" data-aiout="${esc(g.url)}">${a?.ai ? md(a.ai) : ''}</div>
-        ${open && a ? `<div class="gp" data-gp="${esc(g.url)}"></div>` : ''}</li>`; }).join('')}</ol>`;
+        ${open && a ? `<div class="gp" data-gp="${esc(g.url)}"></div>` : ''}</li>`; }).join('')}</ol>${PGN_FOLD()}`;
 }
 function wireGames() {
   const byUrl = u => live.games.find(g => g.url === u);
@@ -316,7 +317,7 @@ function wireGames() {
 }
 
 function mountAnalyzer(el) {
-  const last = live.games.find(g => g.pgn);
+  const last = el.closest('[data-fold="pgn"]') ? null : live.games.find(g => g.pgn);
   el.innerHTML = `${last ? `<p class="how">Zadnja partija: proti ${esc(last.oppName)} (${last.result === 'win' ? 'zmaga' : last.result === 'loss' ? 'poraz' : 'remi'}), ${esc(last.opening)}. <a href="${esc(last.url)}" target="_blank" rel="noopener">Odpri partijo</a></p>
       <div class="actions"><button type="button" class="go" id="anLast">Analiziraj zadnjo partijo</button></div>` : ''}
     <details ${last ? '' : 'open'}><summary>Prilepi PGN ročno</summary>
