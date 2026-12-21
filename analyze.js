@@ -1,5 +1,6 @@
 // Analiza partije s Stockfishem v brskalniku: poišče poteze, kjer si izgubil največ.
 import { Chess } from './vendor/chess.js';
+import { inBook, bookName } from './book.js';
 
 export { Chess };
 
@@ -52,8 +53,13 @@ class Engine {
 
 const CLS = [['book', 'Otvoritev'], ['best', 'Najboljša'], ['great', 'Odlična'], ['good', 'Dobra'], ['inacc', 'Nenatančnost'], ['mistake', 'Napaka'], ['miss', 'Zamujena priložnost'], ['blunder', 'Groba napaka']];
 export const CLASS_NAME = Object.fromEntries(CLS);
-// Plitva analiza v otvoritvi rada pretirava, zato prvih 5 potez vsake strani šteje kot otvoritev, razen če gre za resno napako.
-const classify = (loss, isBest, ply) => isBest ? 'best' : ply < 10 && loss < 25 ? 'book' : loss < 2 ? 'great' : loss < 6 ? 'good' : loss < 12 ? 'inacc' : loss < 22 ? 'mistake' : 'blunder';
+const classify = (loss, isBest, book) => book ? 'book' : isBest ? 'best' : loss < 2 ? 'great' : loss < 6 ? 'good' : loss < 12 ? 'inacc' : loss < 22 ? 'mistake' : 'blunder';
+// Natančnost partije: harmonična sredina natančnosti potez (slabe poteze štejejo močneje). Parametra sta izbrana na 14 partijah z uradno natančnostjo chess.com (povprečno odstopanje 6 točk).
+export function gameAccuracy(moves, color) {
+  const w = cp => 100 / (1 + Math.exp(-0.0037 * Math.max(-1500, Math.min(1500, cp)))); let prev = w(20), s = 0, n = 0;
+  for (const m of moves) { const now = w(m.cp), loss = Math.max(0, m.c === 'w' ? prev - now : now - prev); prev = now; if (m.c !== color) continue; n++; s += 1 / Math.max(10, Math.min(100, 103.1668 * Math.exp(-0.03 * loss) - 3.1669)); }
+  return n ? Math.round(n / s) : null;
+}
 export const moveAcc = loss => Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * loss) - 3.1669));
 const BADC = ['inacc', 'mistake', 'miss', 'blunder'];
 
@@ -83,6 +89,7 @@ export async function reviewGame(pgn, color, { depth = 11, deep = 14, top = 3, o
   const game = startFen ? new Chess(startFen) : new Chess();
   const fens = [game.fen()];
   for (const m of moves.slice(0, 160)) { game.move(m.san); fens.push(game.fen()); }
+  let bookN = 0, bookTitle = ''; while (!startFen && bookN < fens.length - 1 && inBook(fens[bookN + 1])) { bookN++; bookTitle = bookName(fens[bookN]) || bookTitle; }
   const times = moveTimes(pgn, fens.length - 1);
   const eng = new Engine();
   await eng.init();
@@ -94,7 +101,7 @@ export async function reviewGame(pgn, color, { depth = 11, deep = 14, top = 3, o
     const bestUci = e0.best, playedUci = m.from + m.to + (m.promotion || '');
     const line = bestUci ? sanLine(fens[i], e0.pv || bestUci, 7) : [];
     const bestSan = line[0] || '';
-    let cls = classify(loss, bestUci === playedUci || !bestSan, i);
+    let cls = classify(loss, bestUci === playedUci || !bestSan, i < bookN);
     const prev = list[i - 1];
     if (prev && ['mistake', 'blunder', 'miss'].includes(prev.cls) && ['mistake', 'blunder'].includes(cls) && winPct(after) < 75) cls = 'miss';
     return { n: Math.floor(i / 2) + 1, c: m.color, san: m.san, uci: playedUci, fb: fens[i], fa: fens[i + 1], best: bestSan, bu: bestUci || '', loss: Math.round(loss), cls,
@@ -117,15 +124,13 @@ export async function reviewGame(pgn, color, { depth = 11, deep = 14, top = 3, o
     }
   } finally { eng.quit(); }
 
-  const acc = { w: [], b: [] }, found = [], all = [];
+  const found = [], all = [];
   list.forEach((m, i) => {
-    if (m.cls !== 'book') acc[m.c].push(moveAcc(m.loss));
     if (m.c === color && BADC.includes(m.cls) && m.best) { const f = { ply: i, moveNo: m.n, fen: m.fb, color, played: m.san, best: m.best, bestUci: m.bu, loss: m.loss, before: m._b, after: m._a, line: m._l, cls: m.cls, pv: m.pv, mate: m.mt ? 1 : undefined }; found.push(f); if (m.loss >= 6 || m.mt) all.push(f); }
     delete m._b; delete m._a; delete m._l;
   });
   found.sort((a, b) => b.loss - a.loss);
-  const avg = a => a.length ? Math.round(a.reduce((x, y) => x + y, 0) / a.length) : null;
-  return { found: found.slice(0, top).sort((a, b) => a.ply - b.ply), all, moves: list, accW: avg(acc.w), accB: avg(acc.b) };
+  return { found: found.slice(0, top).sort((a, b) => a.ply - b.ply), all, moves: list, accW: gameAccuracy(list, 'w'), accB: gameAccuracy(list, 'b'), bookN, bookTitle };
 }
 export async function findMistakes(pgn, color, opts) { return (await reviewGame(pgn, color, opts)).found; }
 
@@ -151,7 +156,7 @@ export async function tryMove(fenBefore, uci, depth = 12) {
   const best = sanLine(fenBefore, e0.best || '', 1)[0] || '';
   const same = e0.best && e0.best.slice(0, 4) === uci.slice(0, 4);
   const reply = e1 && e1.best ? { uci: e1.best, san: sanLine(c.fen(), e1.best, 1)[0] || '' } : null;
-  return { san: mv.san, fen: c.fen(), loss: Math.round(loss), cls: classify(loss, same, 99), best, bestUci: e0.best || '',
+  return { san: mv.san, fen: c.fen(), loss: Math.round(loss), cls: classify(loss, same, false), best, bestUci: e0.best || '',
     ww: Math.round(white ? winPct(after) : 100 - winPct(after)), cp: Math.round(white ? after : -after), reply, over: c.isGameOver(), mate: c.isCheckmate() };
 }
 

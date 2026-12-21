@@ -29,4 +29,4 @@ Nastavitve, ključi, kljukice in napake so shranjeni samo v brskalniku naprave. 
 
 ## Licence
 
-`vendor/stockfish.wasm*` je Stockfish (GPL-3.0, prevod niklasf/stockfish.js). `vendor/chess.js` je chess.js (BSD-2-Clause). `vendor/chessground.*` je chessground (GPL-3.0-or-later, Lichess), figure cburnett.
+`vendor/stockfish.wasm*` je Stockfish (GPL-3.0, prevod niklasf/stockfish.js). `vendor/chess.js` je chess.js (BSD-2-Clause). `vendor/chessground.*` je chessground (GPL-3.0-or-later, Lichess), figure cburnett. `book.js` je izpeljan iz lichess-org/chess-openings (CC0).

@@ -35,7 +35,7 @@ export const tipFor = iso => TIPS[Math.floor(Date.parse(iso + 'T00:00:00Z') / 86
 // Groba ocena, kot kateri rating si igral, samo iz natančnosti. Ni meritev.
 export function estRating(acc) {
   if (acc == null) return null;
-  const pts = [[40, 300], [55, 600], [65, 900], [72, 1150], [78, 1400], [84, 1700], [90, 2100], [96, 2600]];
+  const pts = [[33, 100], [47, 150], [57, 450], [65, 750], [72, 1100], [78, 1400], [84, 1700], [90, 2100], [96, 2600]];
   if (acc <= pts[0][0]) return pts[0][1];
   for (let k = 1; k < pts.length; k++) if (acc <= pts[k][0]) { const [a0, r0] = pts[k - 1], [a1, r1] = pts[k]; return Math.round((r0 + (r1 - r0) * (acc - a0) / (a1 - a0)) / 50) * 50; }
   return 2600;

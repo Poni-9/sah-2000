@@ -332,7 +332,7 @@ body[data-view="danes"] main,body[data-view="nastavitve"] main{padding-bottom:84
 .gmore{position:relative} .gmore>summary{list-style:none;display:flex;align-items:center;justify-content:center;height:48px;border-radius:10px;background:var(--soft);cursor:pointer;font-size:22px} .gmore>summary::-webkit-details-marker{display:none}
 .gmore>div{position:absolute;right:0;top:54px;z-index:20;min-width:230px;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.45);display:flex;flex-direction:column;padding:6px}
 .gmore a,.gmore button{font:500 15px var(--body);text-align:left;padding:11px 10px;border:0;background:transparent;color:var(--ink);text-decoration:none;border-radius:7px;cursor:pointer}
-.anall{min-height:48px}
+
 input[type="search"]{min-height:44px}
 /* Napake */
 .pznav{display:grid;grid-template-columns:1fr 1.4fr;gap:8px}
@@ -460,3 +460,17 @@ body.sheeted{overflow:hidden}
 .block .note{margin:0;padding:8px 10px;font-size:13.5px}
 
 .pick select{height:40px;line-height:1.2;padding:0 30px 0 12px;font-size:15px}
+
+/* 2026.12.21-17: pregled čez cel zaslon, gumbi v vrsti, manj drsenja */
+.accb.hi{color:var(--ok)} .accb.mid{color:#d9b13a} .accb.lo{color:var(--bad)}
+.gwrap{position:relative} .gwrap .graph{border:0;padding:0} .gdot{position:absolute;width:9px;height:9px;margin:-4.5px 0 0 -4.5px;border-radius:50%;border:1.5px solid #fff;background:#c8342b} .gdot.mistake{background:#e07b12} .gdot.miss{background:#d0569b} .gdot.brill{background:#14a3a8}
+.pzact{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px} .pzact .go{width:auto;padding-left:6px;padding-right:6px;font-size:15px} .pzact [data-t="next"],.pzact [data-l="memory"]{grid-column:1/-1;order:-1}
+.rvact{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px} .rvact .go,.rvx .go{width:auto;padding:0 8px;font-size:15px;min-height:44px} .rvact .go:only-child{grid-column:1/-1}
+.rvx{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px} .rvx .go:only-child,.rvx [hidden]+.go{grid-column:1/-1}
+#sheet .gp{display:flex;flex-direction:column;gap:8px} #sheet .rvnav{position:sticky;bottom:-18px;z-index:5;background:var(--bg);padding:8px 0 10px;margin-bottom:-4px;order:0}
+[data-tgo]{width:40px;padding:0} [data-tgo] svg{width:18px;height:18px;fill:currentColor;display:block;margin:auto;pointer-events:none}
+button.chip{cursor:pointer;color:var(--ink);font:inherit;font-size:14px}
+.puzzle .msg:empty{display:none}
+
+.evalv{flex:0 0 20px;width:20px} .evalv span{font-size:9px;letter-spacing:-.3px;left:0;right:0;text-align:center}
+@media(max-width:640px){.fold table,.panel table:not(.clst){font-size:13.5px} .fold th,.fold td{padding:6px 4px;overflow-wrap:anywhere}}

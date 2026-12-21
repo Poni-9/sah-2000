@@ -11,9 +11,12 @@ function header(pgn, name) {
   return m ? m[1] : '';
 }
 
+// chess.com iste naslove hrani v svojem predpomnilniku (nova partija tam zato lahko manjka); oznaka minute v naslovu vrne svežo kopijo
+const minute = () => Math.floor(Date.now() / 60000);
 export async function chesscomProfile(user) {
-  const s = await getJson(`https://api.chess.com/pub/player/${encodeURIComponent(user.toLowerCase())}/stats`);
+  const s = await getJson(`https://api.chess.com/pub/player/${encodeURIComponent(user.toLowerCase())}/stats?t=${minute()}`);
   return {
+    lastAt: Math.max(0, ...['chess_rapid', 'chess_blitz', 'chess_bullet'].map(k => (s[k]?.last?.date || 0) * 1000)),
     rapid: s.chess_rapid?.last?.rating || null,
     blitz: s.chess_blitz?.last?.rating || null,
     rapidGames: (s.chess_rapid?.record?.win || 0) + (s.chess_rapid?.record?.loss || 0) + (s.chess_rapid?.record?.draw || 0),
@@ -23,12 +26,15 @@ export async function chesscomProfile(user) {
 
 export async function chesscomGames(user, max = 30) {
   const u = user.toLowerCase();
-  const arch = await getJson(`https://api.chess.com/pub/player/${encodeURIComponent(u)}/games/archives`, { cache: 'no-store' });
-  const urls = (arch.archives || []).slice(-2).reverse();
+  const base = `https://api.chess.com/pub/player/${encodeURIComponent(u)}/games`, now = new Date();
+  const arch = await getJson(`${base}/archives?t=${minute()}`, { cache: 'no-store' }).catch(() => getJson(`${base}/archives`));
+  const cur = `${base}/${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, '0')}`, list = (arch.archives || []).slice();
+  if (list.length && !list.some(x => x.endsWith(cur.slice(-8)))) list.push(cur); // prvi dan v mesecu seznam mesecev lahko še zamuja
+  const urls = list.slice(-3).reverse();
   const out = [];
   for (const url of urls) {
     if (out.length >= max) break;
-    const m = await getJson(url, { cache: 'no-store' }); // brez predpomnilnika brskalnika, da nova partija pride takoj, ko jo chess.com objavi
+    const m = url === urls[0] ? await getJson(`${url}?t=${minute()}`, { cache: 'no-store' }).catch(() => getJson(url).catch(() => ({}))) : await getJson(url).catch(() => ({}));
     const games = (m.games || []).filter(g => g.rules === 'chess').reverse();
     for (const g of games) {
       const white = (g.white?.username || '').toLowerCase() === u, me = white ? g.white : g.black, opp = white ? g.black : g.white;
@@ -37,6 +43,7 @@ export async function chesscomGames(user, max = 30) {
       out.push({
         url: g.url, pgn: g.pgn || '', when: (g.end_time || 0) * 1000, color: white ? 'w' : 'b', result: res,
         how: res === 'loss' ? me.result : opp.result, timeClass: g.time_class, myRating: me.rating, oppRating: opp.rating,
+        acc: g.accuracies ? { w: g.accuracies.white, b: g.accuracies.black } : null,
         opening: eco.split('-').slice(0, 3).join(' ').replace(/\d.*$/, '').trim() || 'Neznana otvoritev', oppName: opp.username,
       });
       if (out.length >= max) break;
