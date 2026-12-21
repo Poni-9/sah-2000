@@ -23,12 +23,12 @@ export async function chesscomProfile(user) {
 
 export async function chesscomGames(user, max = 30) {
   const u = user.toLowerCase();
-  const arch = await getJson(`https://api.chess.com/pub/player/${encodeURIComponent(u)}/games/archives`);
+  const arch = await getJson(`https://api.chess.com/pub/player/${encodeURIComponent(u)}/games/archives`, { cache: 'no-store' });
   const urls = (arch.archives || []).slice(-2).reverse();
   const out = [];
   for (const url of urls) {
     if (out.length >= max) break;
-    const m = await getJson(url);
+    const m = await getJson(url, { cache: 'no-store' }); // brez predpomnilnika brskalnika, da nova partija pride takoj, ko jo chess.com objavi
     const games = (m.games || []).filter(g => g.rules === 'chess').reverse();
     for (const g of games) {
       const white = (g.white?.username || '').toLowerCase() === u, me = white ? g.white : g.black, opp = white ? g.black : g.white;

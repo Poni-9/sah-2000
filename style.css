@@ -443,3 +443,20 @@ body:has(.tac[data-on]) .dock,body:has(.optrain) .dock{position:static;margin-to
 body:has(.olrun) .dock{position:static}
 
 .tbar{height:3px;border-radius:2px;background:transparent;overflow:hidden} .tbar i{display:block;height:100%;width:0;background:var(--accent)} .tbar.run i{animation:tbar var(--ms,1100ms) linear forwards} @keyframes tbar{from{width:0}to{width:100%}}
+
+/* 2026.12.21-15: povzetek partije kot na chess.com */
+.rvstart .coachb.sum{align-items:center} .graph.mini{height:64px;width:100%;border-radius:8px;display:block}
+.graph .gd{stroke:#fff;stroke-width:1} .gd.blunder{fill:#c8342b} .gd.mistake{fill:#e07b12} .gd.miss{fill:#d0569b} .gd.brill{fill:#14a3a8}
+.clst .num.big{font-size:22px} .clst .mk.none{background:transparent;color:var(--muted)}
+.rvstart .clst{width:100%} .rvstart small{color:var(--muted)}
+
+/* 2026.12.21-16: vadnice čez cel zaslon, krajša lekcija */
+#sheet{position:fixed;inset:0;z-index:60;background:var(--bg);display:flex;flex-direction:column;overflow:hidden}
+#sheet .shead{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line)}
+#sheet .sbody{flex:1;overflow:auto;padding:10px 14px 18px;overscroll-behavior:contain}
+#sheet .sbody>div{max-width:min(560px,calc(100vh - 290px));margin:0 auto;min-width:min(100%,300px)}
+body.sheeted{overflow:hidden}
+.lnk2{align-self:center;font-size:13.5px;color:var(--muted);text-decoration:underline;text-underline-offset:3px;padding:6px 4px}
+.block .note{margin:0;padding:8px 10px;font-size:13.5px}
+
+.pick select{height:40px;line-height:1.2;padding:0 30px 0 12px;font-size:15px}
