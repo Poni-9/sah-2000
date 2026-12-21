@@ -50,50 +50,79 @@ class Engine {
   quit() { try { this.w.terminate(); } catch (e) { /* že ustavljen */ } }
 }
 
-const CLS = [['best', 'Najboljša'], ['great', 'Odlična'], ['good', 'Dobra'], ['inacc', 'Nenatančnost'], ['mistake', 'Napaka'], ['blunder', 'Groba napaka']];
+const CLS = [['book', 'Otvoritev'], ['best', 'Najboljša'], ['great', 'Odlična'], ['good', 'Dobra'], ['inacc', 'Nenatančnost'], ['mistake', 'Napaka'], ['miss', 'Zamujena priložnost'], ['blunder', 'Groba napaka']];
 export const CLASS_NAME = Object.fromEntries(CLS);
 // Plitva analiza v otvoritvi rada pretirava, zato prvih 5 potez vsake strani šteje kot otvoritev, razen če gre za resno napako.
 const classify = (loss, isBest, ply) => isBest ? 'best' : ply < 10 && loss < 25 ? 'book' : loss < 2 ? 'great' : loss < 6 ? 'good' : loss < 12 ? 'inacc' : loss < 22 ? 'mistake' : 'blunder';
-const moveAcc = loss => Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * loss) - 3.1669));
+export const moveAcc = loss => Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * loss) - 3.1669));
+const BADC = ['inacc', 'mistake', 'miss', 'blunder'];
+
+// Ure iz PGN ([%clk …]) → koliko sekund je igralec porabil za vsako potezo.
+function moveTimes(pgn, n) {
+  const clk = [], re = /\[%clk (\d+):(\d+):(\d+(?:\.\d+)?)\]/g; let m;
+  while ((m = re.exec(pgn || ''))) clk.push(+m[1] * 3600 + +m[2] * 60 + +m[3]);
+  if (clk.length < n) return null;
+  const tc = /\[TimeControl "(\d+)(?:\+(\d+))?"\]/.exec(pgn || ''), base = tc ? +tc[1] : clk[0], inc = tc && tc[2] ? +tc[2] : 0;
+  return clk.slice(0, n).map((c, i) => Math.max(0, Math.round(((i < 2 ? base : clk[i - 2]) - c + inc) * 10) / 10));
+}
+function sanLine(fen, uciLine, max = 4) {
+  const c = new Chess(fen), out = [];
+  for (const u of (uciLine || '').split(' ').filter(Boolean).slice(0, max)) { try { out.push(c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] || undefined }).san); } catch (e) { break; } }
+  return out;
+}
 
 /**
- * Celoten pregled partije: vsaka poteza z oceno, razredom in boljšo potezo, natančnost obeh strani
- * in do `top` največjih napak igralca barve `color` ('w' ali 'b').
- * onProgress(opravljeno, vseh)
+ * Celoten pregled partije: vsaka poteza z oceno, razredom, boljšo potezo in porabljenim časom,
+ * natančnost obeh strani in do `top` največjih napak igralca barve `color` ('w' ali 'b').
+ * Ključne poteze igralca se na koncu preverijo še enkrat globlje.
+ * onProgress(opravljeno, vseh, faza)
  */
-export async function reviewGame(pgn, color, { depth = 11, top = 3, onProgress } = {}) {
+export async function reviewGame(pgn, color, { depth = 11, deep = 14, top = 3, onProgress } = {}) {
   const { moves, startFen } = movesFromPgn(pgn);
   if (moves.length < 8) throw new Error('Partija je prekratka za analizo (manj kot 4 poteze).');
   const game = startFen ? new Chess(startFen) : new Chess();
   const fens = [game.fen()];
   for (const m of moves.slice(0, 160)) { game.move(m.san); fens.push(game.fen()); }
+  const times = moveTimes(pgn, fens.length - 1);
   const eng = new Engine();
   await eng.init();
-  const evals = [];
+  const over = fen => { const c = new Chess(fen); return c.isGameOver() ? { cp: c.isCheckmate() ? -10000 : 0, best: null, pv: '' } : null; };
+  const evals = [], list = [];
+  const build = (i, e0, e1) => {
+    const m = moves[i], before = e0.cp, after = -e1.cp; // oboje z vidika igralca na potezi
+    const loss = Math.max(0, winPct(before) - winPct(after));
+    const bestUci = e0.best, playedUci = m.from + m.to + (m.promotion || '');
+    const line = bestUci ? sanLine(fens[i], e0.pv || bestUci) : [];
+    const bestSan = line[0] || '';
+    let cls = classify(loss, bestUci === playedUci || !bestSan, i);
+    const prev = list[i - 1];
+    if (prev && ['mistake', 'blunder', 'miss'].includes(prev.cls) && ['mistake', 'blunder'].includes(cls) && winPct(after) < 75) cls = 'miss';
+    return { n: Math.floor(i / 2) + 1, c: m.color, san: m.san, uci: playedUci, fb: fens[i], fa: fens[i + 1], best: bestSan, bu: bestUci || '', loss: Math.round(loss), cls,
+      ww: Math.round(m.color === 'w' ? winPct(after) : 100 - winPct(after)), cp: Math.round(m.color === 'w' ? after : -after), t: times ? times[i] : null,
+      pv: BADC.includes(cls) ? line : undefined, _b: Math.round(before), _a: Math.round(after), _l: (e0.pv || '').split(' ').slice(0, 6).join(' ') };
+  };
   try {
     for (let i = 0; i < fens.length; i++) {
-      const c = new Chess(fens[i]);
-      if (c.isGameOver()) { evals.push({ cp: c.isCheckmate() ? -10000 : 0, best: null, pv: '' }); }
-      else evals.push(await eng.eval(fens[i], depth));
-      if (onProgress) onProgress(i + 1, fens.length);
+      evals.push(over(fens[i]) || await eng.eval(fens[i], depth));
+      if (onProgress) onProgress(i + 1, fens.length, 'prvi pregled');
+    }
+    for (let i = 0; i < fens.length - 1; i++) list.push(build(i, evals[i], evals[i + 1]));
+    // globlje preverjanje igralčevih ključnih potez (manj lažnih napak)
+    const key = list.map((m, i) => ({ m, i })).filter(x => x.m.c === color && BADC.includes(x.m.cls) && x.m.loss >= 8).sort((a, b) => b.m.loss - a.m.loss).slice(0, 8);
+    let k = 0;
+    for (const { i } of key) {
+      const e0 = over(fens[i]) || await eng.eval(fens[i], deep), e1 = over(fens[i + 1]) || await eng.eval(fens[i + 1], deep);
+      evals[i] = { ...e0, _deep: 1 }; list[i] = build(i, e0, e1);
+      if (onProgress) onProgress(++k, key.length, 'preverjam ključne poteze');
     }
   } finally { eng.quit(); }
 
-  const list = [], found = [], acc = { w: [], b: [] };
-  for (let i = 0; i < fens.length - 1; i++) {
-    const m = moves[i];
-    const before = evals[i].cp, after = -evals[i + 1].cp; // oboje z vidika igralca na potezi
-    const loss = Math.max(0, winPct(before) - winPct(after));
-    const bestUci = evals[i].best, playedUci = m.from + m.to + (m.promotion || '');
-    let bestSan = '';
-    if (bestUci) { try { bestSan = new Chess(fens[i]).move({ from: bestUci.slice(0, 2), to: bestUci.slice(2, 4), promotion: bestUci[4] || undefined }).san; } catch (e) { bestSan = ''; } }
-    const cls = classify(loss, bestUci === playedUci || !bestSan, i);
-    if (cls !== 'book') acc[m.color].push(moveAcc(loss));
-    const wWin = m.color === 'w' ? winPct(after) : 100 - winPct(after);
-    list.push({ n: Math.floor(i / 2) + 1, c: m.color, san: m.san, uci: playedUci, fb: fens[i], fa: fens[i + 1], best: bestSan, bu: bestUci || '', loss: Math.round(loss), cls, ww: Math.round(wWin), cp: Math.round(m.color === 'w' ? after : -after) });
-    if (m.color === color && ['inacc', 'mistake', 'blunder'].includes(cls) && bestSan)
-      found.push({ ply: i, moveNo: Math.floor(i / 2) + 1, fen: fens[i], color, played: m.san, best: bestSan, bestUci, loss: Math.round(loss), before: Math.round(before), after: Math.round(after), line: evals[i].pv.split(' ').slice(0, 6).join(' ') });
-  }
+  const acc = { w: [], b: [] }, found = [];
+  list.forEach((m, i) => {
+    if (m.cls !== 'book') acc[m.c].push(moveAcc(m.loss));
+    if (m.c === color && BADC.includes(m.cls) && m.best) found.push({ ply: i, moveNo: m.n, fen: m.fb, color, played: m.san, best: m.best, bestUci: m.bu, loss: m.loss, before: m._b, after: m._a, line: m._l });
+    delete m._b; delete m._a; delete m._l;
+  });
   found.sort((a, b) => b.loss - a.loss);
   const avg = a => a.length ? Math.round(a.reduce((x, y) => x + y, 0) / a.length) : null;
   return { found: found.slice(0, top).sort((a, b) => a.ply - b.ply), moves: list, accW: avg(acc.w), accB: avg(acc.b) };
@@ -113,18 +142,15 @@ function liveEval(fen, depth) {
   return job;
 }
 export async function tryMove(fenBefore, uci, depth = 12) {
-  const c = new Chess(fenBefore);
+  const c = new Chess(fenBefore), white = c.turn() === 'w';
   const mv = c.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] || undefined });
   const e0 = await liveEval(fenBefore, depth);
-  const after = c.isCheckmate() ? 10000 : c.isGameOver() ? 0 : -(await liveEval(c.fen(), depth)).cp;
+  const e1 = c.isGameOver() ? null : await liveEval(c.fen(), depth);
+  const after = c.isCheckmate() ? 10000 : !e1 ? 0 : -e1.cp; // z vidika igralca, ki je potegnil
   const loss = Math.max(0, winPct(e0.cp) - winPct(after));
-  let best = ''; try { best = new Chess(fenBefore).move({ from: e0.best.slice(0, 2), to: e0.best.slice(2, 4), promotion: e0.best[4] || undefined }).san; } catch (e) { best = ''; }
+  const best = sanLine(fenBefore, e0.best || '', 1)[0] || '';
   const same = e0.best && e0.best.slice(0, 4) === uci.slice(0, 4);
-  return { san: mv.san, fen: c.fen(), loss: Math.round(loss), cls: classify(loss, same, 99), best, bestUci: e0.best || '' };
-}
-
-export function fenBoard(fen) {
-  const rows = fen.split(' ')[0].split('/'), out = [];
-  for (const r of rows) { const row = []; for (const ch of r) { if (/\d/.test(ch)) for (let i = 0; i < +ch; i++) row.push(''); else row.push(ch); } out.push(row); }
-  return out; // out[0] je 8. vrsta
+  const reply = e1 && e1.best ? { uci: e1.best, san: sanLine(c.fen(), e1.best, 1)[0] || '' } : null;
+  return { san: mv.san, fen: c.fen(), loss: Math.round(loss), cls: classify(loss, same, 99), best, bestUci: e0.best || '',
+    ww: Math.round(white ? winPct(after) : 100 - winPct(after)), cp: Math.round(white ? after : -after), reply, over: c.isGameOver(), mate: c.isCheckmate() };
 }

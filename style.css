@@ -164,3 +164,27 @@ html{scroll-behavior:auto;overflow-anchor:none}
 
 nav{background:#17212b;color:#e8edf2}
 nav a[aria-current="page"]{background:#f0934a;color:#1a1206}
+
+/* graf, statistika, gladkost */
+.graph{width:100%;height:56px;border-radius:6px;display:block;cursor:pointer;border:1px solid var(--line)}
+.graph .gbg{fill:#3a3f45} .graph .garea{fill:#eceff2} .graph .gmid{stroke:#888;stroke-width:1;vector-effect:non-scaling-stroke;opacity:.6}
+.graph .gerr{stroke-width:2;vector-effect:non-scaling-stroke;opacity:.85} .gerr.blunder{stroke:#c8342b} .gerr.mistake{stroke:#e07b12} .gerr.miss{stroke:#d0569b} .gerr.inacc{stroke:#c9a400}
+.graph .gcur{stroke:var(--accent);stroke-width:2;vector-effect:non-scaling-stroke;transition:all .2s}
+.cls.miss{color:#d0569b} .mv.miss{color:#d0569b;font-weight:700}
+.rvnav button{flex:0 0 44px}
+.rvmore{border-top:1px solid var(--line);padding-top:6px} .rvmore>summary{cursor:pointer;color:var(--muted);font-size:14px;padding:6px 0}
+.rvmore[open]{display:flex;flex-direction:column;gap:10px}
+.rvmore td:nth-child(n+2),.rvmore th:nth-child(n+2){text-align:right;width:25%}
+.accb{color:var(--ok)}
+button,a{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.go,.mini,.pick button,.rvnav button,.mv{transition:background-color .12s,transform .08s,opacity .12s}
+.go:active,.rvnav button:active,.pick button:active{transform:scale(.98)}
+#view>*{animation:fadein .16s ease-out}
+@keyframes fadein{from{opacity:.4}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){#view>*{animation:none}}
+
+.rvtext small{display:block;margin-top:4px;font-size:12.5px}
+.rvtext{min-height:6.2em}
+
+nav{z-index:50}
+.cgb{isolation:isolate;position:relative;z-index:0}

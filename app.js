@@ -161,6 +161,15 @@ function viewProgress() {
       const sign = v => (v > 0 ? '+' : '') + v;
       return `<section class="panel" id="pace"><h2>Tvoj dejanski tempo</h2><div class="chips"><span class="chip">Začetek <b>${p.start}</b> (${p.startIso})</span><span class="chip">Zdaj <b>${p.now}</b></span><span class="chip">Sprememba <b>${sign(p.change)}</b> v ${p.days} dneh</span>${p.change30 != null ? `<span class="chip">Zadnjih 30 dni <b>${sign(p.change30)}</b></span>` : ''}</div>
         <p>${p.reached ? 'Cilj 2000 je dosežen.' : p.perMonth == null ? `Tempo bo izračunan po 28 dneh podatkov (zdaj ${p.days}). Prej bi bil rezultat naključen.` : p.perMonth > 0 ? `Tempo: <b>${sign(p.perMonth)} točk na mesec</b>. Pri tem tempu je 2000 čez približno <b>${p.months} mesecev</b> (${p.eta}). Z višjim ratingom gre počasneje, zato bo v resnici trajalo dlje.` : `Tempo: <b>${sign(p.perMonth)} točk na mesec</b>. Rating ne raste. Poglej zavihek Napake in najslabšo otvoritev zgoraj; brez analize svojih partij se to ne premakne.`}</p></section>`; })()}
+    ${(() => { const an = live.games.filter(g => S.gan?.[g.url]?.moves).map(g => ({ g, x: gameInsights(g, S.gan[g.url]) })); if (!an.length) return '';
+      const avg = k => { const v = an.map(o => k(o.x)).filter(n => n != null); return v.length ? Math.round(v.reduce((p, q) => p + q, 0) / v.length) : null; };
+      const ph = { 'v otvoritvi': avg(x => x.ph.o), 'v središčnici': avg(x => x.ph.m), 'v končnici': avg(x => x.ph.e) }, w = Object.entries(ph).filter(e => e[1] != null).sort((p, q) => p[1] - q[1])[0];
+      const fast = an.reduce((p, o) => p + o.x.fast, 0), bt = an.reduce((p, o) => p + o.x.badTimed, 0);
+      return `<section class="panel"><h2>Tvoje partije (${an.length} analiziranih)</h2>
+        <div class="chips"><span class="chip">Povprečna natančnost <b>${avg(x => x.acc)} %</b></span><span class="chip">Otvoritev <b>${ph['v otvoritvi'] ?? '–'} %</b></span><span class="chip">Središčnica <b>${ph['v središčnici'] ?? '–'} %</b></span><span class="chip">Končnica <b>${ph['v končnici'] ?? '–'} %</b></span></div>
+        <p>${w ? `Najšibkejši si ${w[0]} (${w[1]} %).` : ''}${bt ? ` ${fast} od ${bt} napak si odigral v manj kot 5 sekundah.` : ''}</p>
+        <table><thead><tr><th>Partija</th><th>Izid</th><th>Natančnost</th><th>Napake</th></tr></thead><tbody>${an.slice(0, 8).map(o => `<tr><td>${esc(o.g.oppName)}</td><td>${resName(o.g)}</td><td>${o.x.acc} %</td><td>${o.x.bad}</td></tr>`).join('')}</tbody></table>
+        <small>Natančnost je izračunana s plitvo analizo v brskalniku, zato je za nekaj točk manj zanesljiva kot na chess.com. Primerjaj jo med svojimi partijami, ne z drugimi.</small></section>`; })()}
     ${live.days.length ? `<section class="panel"><h2>Naloge po dnevih</h2>
       <table><thead><tr><th>Dan</th><th>Nalog</th><th>Natančnost</th><th>Rating</th></tr></thead><tbody>${live.days.filter(d => d.puzzles).slice(0, 10).map(d => `<tr><td>${new Date(d.start).toLocaleDateString('sl-SI', { day: 'numeric', month: 'numeric', timeZone: 'UTC' })}</td><td>${d.puzzles}</td><td>${d.pct} %</td><td>${d.after ?? '–'}</td></tr>`).join('')}</tbody></table>
       <small>Rating nalog se prvih nekaj dni hitro premika, ker Lichess šele išče tvojo raven. Primerjaj ga po tednih, ne po dnevih.</small></section>` : ''}
@@ -249,12 +258,14 @@ const anState = {}; let openGame = '';
 const resName = g => g.result === 'win' ? 'Zmaga' : g.result === 'loss' ? 'Poraz' : 'Remi';
 const howName = g => g.result === 'loss' ? ({ timeout: 'izgubil na čas', checkmated: 'mat', resigned: 'predal', abandoned: 'zapustil partijo' }[g.how] || '') : g.result === 'win' ? ({ timeout: 'nasprotniku je zmanjkalo časa', checkmated: 'matiral si', resigned: 'nasprotnik je predal' }[g.how] || '') : '';
 function gameSummary(g, found) {
+  const a0 = S.gan?.[g.url];
+  const extra = a0?.moves ? (() => { const x = gameInsights(g, a0); return ` Natančnost ${x.acc} %.` + (x.badTimed >= 2 && x.fast * 2 >= x.badTimed ? ` ${x.fast} od ${x.badTimed} napak si odigral v manj kot 5 s: igraš prehitro.` : ''); })() : '';
   const how = g.result === 'loss' && g.how === 'timeout' ? ' Izgubil si na čas: v otvoritvi porabi največ 2 minuti in igraj tempo z dodatkom.' : '';
-  if (!found.length) return 'Brez večjih napak s tvoje strani.' + how;
+  if (!found.length) return 'Brez večjih napak s tvoje strani.' + extra + how;
   const ph = m => m.moveNo <= 12 ? 'v otvoritvi' : m.moveNo <= 35 ? 'v središčnici' : 'v končnici';
   const cnt = {}; for (const m of found) cnt[ph(m)] = (cnt[ph(m)] || 0) + 1;
   const where = Object.entries(cnt).sort((a, b) => b[1] - a[1])[0][0], big = found.slice().sort((a, b) => b.loss - a.loss)[0];
-  return `${found.length} ${found.length === 1 ? 'večja napaka' : found.length === 2 ? 'večji napaki' : 'večje napake'}, največ ${where}. Najdražja: ${big.moveNo}. poteza ${big.played}, ki te je stala ${big.loss} % možnosti za zmago.` + how;
+  return `${found.length} ${found.length === 1 ? 'večja napaka' : found.length === 2 ? 'večji napaki' : 'večje napake'}, največ ${where}. Najdražja: ${big.moveNo}. poteza ${big.played}, ki te je stala ${big.loss} % možnosti za zmago.` + extra + how;
 }
 async function analyzeGame(g) {
   if (anState[g.url]?.status === 'run') return;
@@ -264,12 +275,12 @@ async function analyzeGame(g) {
     document.querySelectorAll(`[data-gabar="${CSS.escape(g.url)}"] i`).forEach(b => { b.style.width = (st.pct || 0) + '%'; }); };
   try {
     const A = await import('./analyze.js');
-    const rv = await A.reviewGame(g.pgn, g.color, { onProgress: (i, n) => say(`Računalnik analizira potezo ${i} od ${n}…`, Math.round(100 * i / n)) });
+    const rv = await A.reviewGame(g.pgn, g.color, { onProgress: (i, n, f) => (f === 'prvi pregled' ? say(`Računalnik analizira potezo ${i} od ${n}…`, Math.round(88 * i / n)) : say(`Globlje preverjam tvoje ključne poteze (${i} od ${n})…`, 88 + Math.round(12 * i / n))) });
     const found = rv.found;
     for (const f of found) { f.id = `${f.fen}|${f.played}`; if (!S.mistakes.some(x => x.id === f.id)) S.mistakes.push({ ...f, added: Date.now() }); }
     S.mistakes = S.mistakes.slice(-60);
     S.gan = S.gan || {}; S.gan[g.url] = { found, moves: rv.moves, accW: rv.accW, accB: rv.accB, at: Date.now() };
-    const keys = Object.keys(S.gan).sort((a, b) => S.gan[b].at - S.gan[a].at); for (const k of keys.slice(8)) delete S.gan[k];
+    const keys = Object.keys(S.gan).sort((a, b) => S.gan[b].at - S.gan[a].at); for (const k of keys.slice(10)) delete S.gan[k];
     S.lastAnalyzed = g.url; save(); anState[g.url] = { status: 'done', msg: '' };
   } catch (err) { anState[g.url] = { status: 'err', msg: 'Analiza ni uspela: ' + err.message }; }
   if (['danes', 'partije', ''].includes(location.hash.slice(1)) && !(busyView() && openGame !== g.url)) render();
@@ -292,11 +303,11 @@ function viewGames() {
     <div class="actions"><button class="go" type="submit">Shrani in preberi partije</button></div></form>`;
   const games = live.games.filter(g => g.pgn).slice(0, 10);
   if (!games.length) return `<header class="top"><h1>Partije</h1><p>${live.loading ? 'Berem partije…' : `Za uporabnika »${esc(S.user)}« ni najdenih partij v zadnjih dveh mesecih. Partije proti računalniku (botom) chess.com ne objavi, zato jih prilepi spodaj.`}</p></header><div class="actions"><button type="button" class="go second" id="fbRefresh">Osveži</button></div>${PGN_FOLD()}`;
-  return `<header class="top"><div class="row"><h1>Partije</h1><button type="button" class="mini" id="fbRefresh">Osveži</button></div><p>Zadnjih ${games.length}. Zadnjo analiziram sam, ostale na dotik. Napake gredo v zavihek Napake.</p></header>
+  return `<header class="top"><div class="row"><h1>Partije</h1><button type="button" class="mini" id="fbRefresh">Osveži</button></div><p>Zadnjih ${games.length}. Zadnjo analiziram sam, ostale na dotik.</p>${games.some(x => !S.gan?.[x.url]?.moves) ? `<div class="actions"><button type="button" class="go second" id="anAll" ${allQueue ? 'disabled' : ''}>${allQueue ? 'Analiziram vse …' : 'Analiziraj vse neanalizirane'}</button></div>` : ''}</header>
     <ol class="blocks one">${games.map(g => {
       const a = S.gan?.[g.url], st = anState[g.url], open = openGame === g.url;
       const d = new Date(g.when).toLocaleDateString('sl-SI', { day: 'numeric', month: 'numeric' });
-      return `<li class="block game ${g.result}"><div class="row"><h2>${resName(g)} proti ${esc(g.oppName)}${g.oppRating ? ' (' + g.oppRating + ')' : ''}</h2><span class="min">${d}</span></div>
+      return `<li class="block game ${g.result}"><div class="row"><h2>${resName(g)} proti ${esc(g.oppName)}${g.oppRating ? ' (' + g.oppRating + ')' : ''}</h2><span class="min">${a?.moves ? `<b class="accb">${g.color === 'w' ? a.accW : a.accB} %</b> ` : ''}${d}</span></div>
         <p class="how">${esc(g.opening)} · ${g.color === 'w' ? 'beli' : 'črni'} · ${esc(g.timeClass || '')}${howName(g) ? ' · ' + howName(g) : ''}</p>
         ${a ? `<p><b>Kaj je bilo narobe:</b> ${esc(gameSummary(g, a.found))}</p>` : st?.status === 'run' ? `<p class="msg" data-ga="${esc(g.url)}">${esc(st.msg)}</p><div class="bar" data-gabar="${esc(g.url)}"><i style="width:${st.pct || 0}%"></i></div>` : `<p class="msg">${esc(st?.msg || '')}</p>`}
         <div class="actions">${a?.moves ? `<button type="button" class="go" data-open="${esc(g.url)}">${open ? 'Zapri pregled' : 'Pregled partije'}</button>` : `<button type="button" class="go" data-an="${esc(g.url)}" ${st?.status === 'run' ? 'disabled' : ''}>${st?.status === 'run' ? 'Analiza teče …' : a ? 'Analiziraj znova (cel pregled)' : 'Analiziraj'}</button>`}
@@ -304,93 +315,183 @@ function viewGames() {
         <div class="ai" data-aiout="${esc(g.url)}">${a?.ai ? md(a.ai) : ''}</div>
         ${open && a ? `<div class="gp" data-gp="${esc(g.url)}"></div>` : ''}</li>`; }).join('')}</ol>${PGN_FOLD()}`;
 }
-const CLS_NAME = { book: 'Otvoritev', best: 'Najboljša', great: 'Odlična', good: 'Dobra', inacc: 'Nenatančnost', mistake: 'Napaka', blunder: 'Groba napaka' };
-const CLS_MARK = { best: ['★', '#2e9e5b'], great: ['!', '#2e9e5b'], inacc: ['?!', '#c9a400'], mistake: ['?', '#e07b12'], blunder: ['??', '#c8342b'] };
-const BAD = ['inacc', 'mistake', 'blunder'];
+const CLS_NAME = { book: 'Otvoritev', best: 'Najboljša', great: 'Odlična', good: 'Dobra', inacc: 'Nenatančnost', mistake: 'Napaka', miss: 'Zamujena priložnost', blunder: 'Groba napaka' };
+const CLS_MARK = { best: ['★', '#2e9e5b'], great: ['!', '#2e9e5b'], inacc: ['?!', '#c9a400'], mistake: ['?', '#e07b12'], miss: ['✗', '#d0569b'], blunder: ['??', '#c8342b'] };
+const BAD = ['inacc', 'mistake', 'miss', 'blunder'];
+const accOf = loss => Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * loss) - 3.1669));
+const avgAcc = ms => { const x = ms.filter(m => m.cls !== 'book'); return x.length ? Math.round(x.reduce((a, m) => a + accOf(m.loss), 0) / x.length) : null; };
+const phaseOf = m => (m.n <= 12 ? 'o' : m.n <= 35 ? 'm' : 'e');
+// Povzetek ene analizirane partije: natančnost po fazah, čas pri napakah.
+function gameInsights(g, a) {
+  const mine = a.moves.filter(m => m.c === g.color), bad = mine.filter(m => BAD.includes(m.cls) && m.cls !== 'inacc');
+  const ph = {}; for (const k of ['o', 'm', 'e']) ph[k] = avgAcc(mine.filter(m => phaseOf(m) === k));
+  const timed = mine.filter(m => m.t != null), badT = bad.filter(m => m.t != null);
+  const avgT = x => x.length ? Math.round(x.reduce((s, m) => s + m.t, 0) / x.length) : null;
+  return { acc: g.color === 'w' ? a.accW : a.accB, opp: g.color === 'w' ? a.accB : a.accW, ph, bad: bad.length, fast: badT.filter(m => m.t < 5).length, badTimed: badT.length, tBad: avgT(badT), tAll: avgT(timed) };
+}
+let audioCtx = null;
+function tick(capture) {
+  if (S.sound === false) return;
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const o = audioCtx.createOscillator(), gn = audioCtx.createGain(), t = audioCtx.currentTime;
+    o.type = 'triangle'; o.frequency.value = capture ? 190 : 300; gn.gain.setValueAtTime(0.0001, t); gn.gain.exponentialRampToValueAtTime(0.12, t + 0.008); gn.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
+    o.connect(gn).connect(audioCtx.destination); o.start(t); o.stop(t + 0.1);
+  } catch (e) { /* brez zvoka */ }
+}
 const rvPos = {}; let rvKey = null;
 addEventListener('keydown', e => { if (rvKey && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '')) rvKey(e); });
-// Pregled partije poteza za potezo na živi šahovnici: ocena vsake poteze, puščice, in možnost, da sam poskusiš drugo potezo.
+// Pregled partije poteza za potezo na živi šahovnici: graf, ocena vsake poteze, puščice, čas, ponovitev napak.
 async function mountReview(el, g, a) {
   const B = await import('./board.js');
-  const M = a.moves, mine = M.filter(m => m.c === g.color), cnt = k => mine.filter(m => m.cls === k).length;
-  const myAcc = g.color === 'w' ? a.accW : a.accB, opAcc = g.color === 'w' ? a.accB : a.accW;
-  let i = rvPos[g.url] ?? Math.max(0, M.findIndex(m => m.c === g.color && BAD.includes(m.cls))), mode = 'game', busy = false;
-  el.innerHTML = `<div class="rvsum"><span>Tvoja natančnost <b>${myAcc ?? '–'} %</b></span><span>nasprotnik ${opAcc ?? '–'} %</span><span class="cls blunder">Grobe napake ${cnt('blunder')}</span><span class="cls mistake">Napake ${cnt('mistake')}</span><span class="cls inacc">Nenatančnosti ${cnt('inacc')}</span></div>
+  const M = a.moves, mine = M.filter(m => m.c === g.color), opp = M.filter(m => m.c !== g.color), cnt = (arr, k) => arr.filter(m => m.cls === k).length;
+  const ins = gameInsights(g, a), N = M.length;
+  const errIdx = M.map((m, k) => (m.c === g.color && BAD.includes(m.cls) ? k : -1)).filter(k => k >= 0);
+  let i = rvPos[g.url] ?? (errIdx.length ? errIdx[0] : 0), mode = 'game', busy = false, auto = null, retry = null, lineTimer = null;
+  const phName = { o: 'Otvoritev', m: 'Središčnica', e: 'Končnica' }, phVals = ['o', 'm', 'e'].filter(k => ins.ph[k] != null), worst = phVals.slice().sort((x, y) => ins.ph[x] - ins.ph[y])[0];
+  const pts = M.map((m, k) => `${k + 1},${100 - m.ww}`).join(' ');
+  const rows = ['best', 'great', 'good', 'book', 'inacc', 'mistake', 'miss', 'blunder'].map(k => `<tr><td class="cls ${k}">${CLS_NAME[k]}</td><td>${cnt(mine, k)}</td><td>${cnt(opp, k)}</td></tr>`).join('');
+  const timeTxt = ins.tAll == null ? 'Ta partija nima zapisanih ur, zato časa ne morem pokazati.' : `Za potezo si porabil povprečno ${ins.tAll} s${ins.tBad != null ? `, za napake ${ins.tBad} s` : ''}.${ins.badTimed ? ` ${ins.fast} od ${ins.badTimed} napak si odigral v manj kot 5 sekundah.` : ''}`;
+  el.innerHTML = `<div class="rvsum"><span>Ti <b>${ins.acc ?? '–'} %</b></span><span>nasprotnik ${ins.opp ?? '–'} %</span>${phVals.map(k => `<span class="${k === worst && phVals.length > 1 ? 'cls mistake' : ''}">${phName[k]} ${ins.ph[k]} %</span>`).join('')}</div>
+    <svg class="graph" viewBox="0 0 ${N} 100" preserveAspectRatio="none" role="img" aria-label="Graf ocene skozi partijo"><rect width="${N}" height="100" class="gbg"/><polygon class="garea" points="0,50 ${pts} ${N},100 0,100"/><line x1="0" x2="${N}" y1="50" y2="50" class="gmid"/>${errIdx.map(k => `<line x1="${k + 1}" x2="${k + 1}" y1="0" y2="100" class="gerr ${M[k].cls}"/>`).join('')}<line class="gcur" x1="0" x2="0" y1="0" y2="100"/></svg>
     <div class="evalbar" title="Kdo stoji bolje (belo = beli)"><i></i><span></span></div>
     <div class="cgb"></div>
-    <div class="rvnav"><button type="button" data-r="first" aria-label="Na začetek">⏮</button><button type="button" data-r="prev" aria-label="Poteza nazaj">◀</button><button type="button" data-r="next" aria-label="Poteza naprej">▶</button><button type="button" class="wide" data-r="err">Naslednja napaka</button></div>
+    <div class="rvnav"><button type="button" data-r="first" aria-label="Na začetek">⏮</button><button type="button" data-r="prev" aria-label="Poteza nazaj">◀</button><button type="button" data-r="next" aria-label="Poteza naprej">▶</button><button type="button" data-r="auto" aria-label="Predvajaj partijo">⏵⏵</button><button type="button" class="wide" data-r="err">Naslednja napaka</button></div>
     <p class="rvtext"></p>
     <div class="actions rvact"></div><div class="ai"></div>
-    <div class="moves">${M.map((x, k) => `${x.c === 'w' ? `<i>${x.n}.</i>` : ''}<button type="button" data-k="${k}" class="mv ${x.cls}${x.c === g.color ? ' me' : ''}">${esc(x.san)}${CLS_MARK[x.cls] && x.cls !== 'best' && x.cls !== 'great' ? CLS_MARK[x.cls][0] : ''}</button>`).join('')}</div>
-    <p class="legend"><span class="cls blunder">?? groba napaka</span><span class="cls mistake">? napaka</span><span class="cls inacc">?! nenatančnost</span><span>podčrtane so tvoje poteze</span></p>`;
+    <div class="moves">${M.map((x, k) => `${x.c === 'w' ? `<i>${x.n}.</i>` : ''}<button type="button" data-k="${k}" class="mv ${x.cls}${x.c === g.color ? ' me' : ''}">${esc(x.san)}${BAD.includes(x.cls) ? CLS_MARK[x.cls][0] : ''}</button>`).join('')}</div>
+    <details class="rvmore"><summary>Statistika potez, čas in nastavitve</summary>
+      <table><thead><tr><th>Poteze</th><th>Ti</th><th>Nasprotnik</th></tr></thead><tbody>${rows}</tbody></table>
+      <p class="how">${esc(timeTxt)}</p>
+      <div class="actions"><button type="button" class="go second" data-r="flip">Obrni šahovnico</button><button type="button" class="go second" data-r="sound">Zvok: ${S.sound === false ? 'izklopljen' : 'vklopljen'}</button></div>
+      <p class="legend"><span class="cls blunder">?? groba napaka</span><span class="cls miss">✗ zamujena priložnost</span><span class="cls mistake">? napaka</span><span class="cls inacc">?! nenatančnost</span><span>podčrtane so tvoje poteze</span></p></details>`;
   const cg = B.makeBoard(el.querySelector('.cgb'), { fen: M[0].fb, orientation: g.color === 'b' ? 'black' : 'white' });
-  const $t = el.querySelector('.rvtext'), $a = el.querySelector('.rvact'), $ai = el.querySelector('.ai');
+  const $t = el.querySelector('.rvtext'), $a = el.querySelector('.rvact'), $ai = el.querySelector('.ai'), $cur = el.querySelector('.gcur');
   const bar = m => { el.querySelector('.evalbar i').style.width = (m ? m.ww : 50) + '%'; el.querySelector('.evalbar span').textContent = !m ? '0.0' : Math.abs(m.cp) >= 9000 ? (m.cp > 0 ? 'mat za belega' : 'mat za črnega') : `${m.cp > 0 ? '+' : ''}${(m.cp / 100).toFixed(1)}`; };
   const brushOf = c => (BAD.includes(c) ? (c === 'inacc' ? 'yellow' : 'red') : 'green');
-  const draw = () => {
+  const stopAuto = () => { if (auto) { clearInterval(auto); auto = null; el.querySelector('[data-r="auto"]').textContent = '⏵⏵'; } if (lineTimer) { clearTimeout(lineTimer); lineTimer = null; } };
+  const retryBtn = () => (errIdx.length ? `<button type="button" class="go second" data-r="retry">Reši svoje napake (${errIdx.length})</button>` : '');
+  const draw = (silent) => {
     mode = 'game'; rvPos[g.url] = i; $ai.textContent = '';
     el.querySelectorAll('.mv.cur').forEach(x => x.classList.remove('cur'));
-    if (i < 0) { B.show(cg, M[0].fb); bar(null); $t.innerHTML = 'Začetna pozicija. Pritisni ▶ ali puščico desno.'; $a.innerHTML = ''; return; }
+    $cur.setAttribute('x1', i + 1); $cur.setAttribute('x2', i + 1);
+    if (i < 0) { B.show(cg, M[0].fb, { move: (o, d) => explore(M[0].fb, o, d) }); bar(null); $t.innerHTML = 'Začetna pozicija. Pritisni ▶ ali puščico desno.'; $a.innerHTML = retryBtn(); return; }
     const m = M[i], me = m.c === g.color, bad = BAD.includes(m.cls), mark = CLS_MARK[m.cls];
     const shapes = [];
     if (mark) shapes.push(B.badge(m.uci.slice(2, 4), mark[0], mark[1]));
     if (bad && m.bu) shapes.push(B.arrow(m.bu, 'green'));
     if (bad) shapes.push(B.arrow(m.uci, brushOf(m.cls)));
-    B.show(cg, m.fa, { last: [m.uci.slice(0, 2), m.uci.slice(2, 4)], shapes });
+    B.show(cg, m.fa, { last: [m.uci.slice(0, 2), m.uci.slice(2, 4)], shapes, move: i < N - 1 || !/#/.test(m.san) ? (o, d) => explore(m.fa, o, d) : undefined });
+    if (!silent) tick(m.san.includes('x'));
     bar(m);
     const cur = el.querySelector(`.mv[data-k="${i}"]`); if (cur) { cur.classList.add('cur'); const box = el.querySelector('.moves'); box.scrollTop = Math.max(0, cur.offsetTop - box.offsetTop - 40); }
-    let text = `<b>${m.n}${m.c === 'w' ? '.' : '…'} ${esc(m.san)}</b> · ${me ? 'Ti' : 'Nasprotnik'} · <span class="cls ${m.cls}">${CLS_NAME[m.cls]}</span>`;
-    if (bad && m.best) text += `<br>${me ? 'Izgubil si' : 'Izgubil je'} ${m.loss} % možnosti za zmago. Boljše bi bilo <b>${esc(m.best)}</b> (zelena puščica).`;
+    const tt = m.t != null ? ` · ${m.t < 10 ? m.t.toFixed(1).replace('.', ',') : Math.round(m.t)} s` : '';
+    let text = `<b>${m.n}${m.c === 'w' ? '.' : '…'} ${esc(m.san)}</b> · ${me ? 'Ti' : 'Nasprotnik'} · <span class="cls ${m.cls}">${CLS_NAME[m.cls]}</span>${tt}`;
+    if (bad && m.best) text += `<br>${m.cls === 'miss' ? (me ? 'Nasprotnik je pogrešil, ti pa priložnosti nisi izkoristil.' : 'Priložnosti ni izkoristil.') : (me ? 'Izgubil si' : 'Izgubil je') + ` ${m.loss} % možnosti za zmago.`} Boljše: <b>${esc(m.best)}</b>${m.pv && m.pv.length > 1 ? `, nato ${esc(m.pv.slice(1).join(' '))}` : ''}.${me && m.t != null && m.t < 5 ? ' Odigral si v manj kot 5 s: prehitro.' : ''}`;
     else if (m.cls === 'best') text += '<br>Najboljša poteza v tej poziciji.';
     else if (m.cls === 'book') text += '<br>Otvoritvena poteza, brez ocene.';
+    text += '<br><small>Kaj če? Potegni katerokoli figuro in računalnik oceni tvojo potezo. Partija ostane nespremenjena.</small>';
     $t.innerHTML = text;
-    $a.innerHTML = `<button type="button" class="go${bad && me ? '' : ' second'}" data-r="try">Poskusi sam: kaj bi igral tukaj?</button>${bad && me && S.gemKey ? '<button type="button" class="go second" data-r="ai">AI: zakaj je to napaka</button>' : ''}`;
+    $a.innerHTML = `<button type="button" class="go${bad && me ? '' : ' second'}" data-r="try">Poskusi sam</button>${bad && m.pv?.length ? '<button type="button" class="go second" data-r="line">Predvajaj boljšo varianto</button>' : ''}${bad && me && S.gemKey ? '<button type="button" class="go second" data-r="ai">AI: zakaj</button>' : ''}${retryBtn()}`;
   };
+  const retryBar = () => (retry ? `<b>Napaka ${retry.pos + 1} od ${retry.list.length}.</b> ` : '');
+  const retryNextBtn = () => (retry ? `<button type="button" class="go" data-r="rnext">${retry.pos + 1 < retry.list.length ? 'Naslednja napaka' : 'Končaj in pokaži rezultat'}</button>` : '');
   const startTry = () => {
+    stopAuto();
     const m = M[Math.max(0, i)]; mode = 'try'; $ai.textContent = '';
     bar(M[i - 1] || null);
-    $t.innerHTML = `Pozicija pred potezo <b>${m.n}${m.c === 'w' ? '.' : '…'} ${esc(m.san)}</b>. Na potezi je ${m.c === 'w' ? 'beli' : 'črni'}: povleci figuro, računalnik ti takoj pove, ali je poteza dobra.`;
-    $a.innerHTML = `<button type="button" class="go second" data-r="back">Nazaj na partijo</button><button type="button" class="go second" data-r="showbest">Pokaži najboljšo</button>`;
+    $t.innerHTML = `${retryBar()}Pozicija pred potezo <b>${m.n}${m.c === 'w' ? '.' : '…'} ${esc(m.san)}</b>. Na potezi je ${m.c === 'w' ? 'beli' : 'črni'}: povleci figuro, računalnik takoj pove, ali je poteza dobra.`;
+    $a.innerHTML = `<button type="button" class="go second" data-r="showbest">Pokaži najboljšo</button>${retry ? retryNextBtn() : '<button type="button" class="go second" data-r="back">Nazaj na partijo</button>'}`;
     B.show(cg, m.fb, { last: i > 0 ? [M[i - 1].uci.slice(0, 2), M[i - 1].uci.slice(2, 4)] : undefined, move: async (orig, dest) => {
       if (busy) return; busy = true;
       const uci = B.toUci(m.fb, orig, dest);
-      $t.innerHTML = 'Računalnik preverja tvojo potezo…';
+      tick(false); $t.innerHTML = 'Računalnik preverja tvojo potezo…';
       try {
         const A = await import('./analyze.js');
         const r = uci.slice(0, 4) === m.uci.slice(0, 4) ? { san: m.san, fen: m.fa, loss: m.loss, cls: m.cls === 'book' ? 'good' : m.cls, best: m.best, bestUci: m.bu } : await A.tryMove(m.fb, uci, 11);
-        const mark = CLS_MARK[r.cls], shapes = [B.arrow(uci, brushOf(r.cls))];
+        const mark = CLS_MARK[r.cls], shapes = [B.arrow(uci, brushOf(r.cls))], good = !BAD.includes(r.cls);
         if (mark) shapes.push(B.badge(uci.slice(2, 4), mark[0], mark[1]));
-        if (BAD.includes(r.cls) && r.bestUci) shapes.push(B.arrow(r.bestUci, 'green'));
+        if (!good && r.bestUci) shapes.push(B.arrow(r.bestUci, 'green'));
         B.show(cg, r.fen, { last: [uci.slice(0, 2), uci.slice(2, 4)], shapes });
-        $t.innerHTML = `Tvoja poteza <b>${esc(r.san)}</b>: <span class="cls ${r.cls}">${CLS_NAME[r.cls]}</span>.` + (BAD.includes(r.cls) ? ` Stane ${r.loss} % možnosti za zmago. Najboljše je <b>${esc(r.best)}</b> (zelena puščica).` : r.cls === 'best' ? ' To je najboljša poteza.' : ` Skoraj tako dobra kot najboljša (${esc(r.best)}).`) + (uci.slice(0, 4) === m.uci.slice(0, 4) ? ' To si tudi odigral.' : '');
-        $a.innerHTML = `<button type="button" class="go" data-r="try">Poskusi drugo potezo</button><button type="button" class="go second" data-r="back">Nazaj na partijo</button>`;
+        if (!good && navigator.vibrate) navigator.vibrate(30);
+        if (retry && good) retry.fixed.add(i);
+        $t.innerHTML = `${retryBar()}Tvoja poteza <b>${esc(r.san)}</b>: <span class="cls ${r.cls}">${CLS_NAME[r.cls]}</span>.` + (!good ? ` Stane ${r.loss} % možnosti za zmago.${retry ? '' : ` Najboljše je <b>${esc(r.best)}</b> (zelena puščica).`}` : r.cls === 'best' ? ' To je najboljša poteza.' : ` Skoraj tako dobra kot najboljša (${esc(r.best)}).`) + (uci.slice(0, 4) === m.uci.slice(0, 4) ? ' To si tudi odigral.' : '');
+        $a.innerHTML = `<button type="button" class="go${good ? ' second' : ''}" data-r="try">${good ? 'Poskusi še drugo potezo' : 'Poskusi znova'}</button>${retry ? retryNextBtn() : '<button type="button" class="go second" data-r="back">Nazaj na partijo</button>'}`;
       } catch (err) { $t.textContent = 'Preverjanje ni uspelo: ' + err.message; }
       busy = false;
     } });
   };
+  // »Kaj če«: iz katerekoli pozicije potegneš svojo potezo, računalnik jo oceni, in lahko nadaljuješ varianto.
+  let vr = null;
+  const explore = async (fen, orig, dest) => {
+    if (busy) return; busy = true; stopAuto(); retry = null;
+    if (mode !== 'var') { mode = 'var'; vr = { line: [], stack: [{ fen, last: cg.state.lastMove }] }; }
+    const uci = B.toUci(fen, orig, dest);
+    tick(false); $ai.textContent = ''; $t.innerHTML = 'Računalnik preverja tvojo potezo…';
+    try {
+      const A = await import('./analyze.js'), r = await A.tryMove(fen, uci, 11);
+      const good = !BAD.includes(r.cls), mark = CLS_MARK[r.cls], last = [uci.slice(0, 2), uci.slice(2, 4)];
+      const shapes = [B.arrow(uci, brushOf(r.cls))];
+      if (mark) shapes.push(B.badge(last[1], mark[0], mark[1]));
+      if (r.reply) shapes.push(B.arrow(r.reply.uci, 'blue'));
+      vr.line.push(r.san); vr.stack.push({ fen: r.fen, last, reply: r.reply });
+      B.show(cg, r.fen, { last, shapes, move: r.over ? undefined : (o, d) => explore(r.fen, o, d) });
+      if (!good && navigator.vibrate) navigator.vibrate(30);
+      bar({ ww: r.ww, cp: r.cp });
+      const ev = Math.abs(r.cp) >= 9000 ? (r.mate ? 'mat' : 'forsiran mat') : `${r.cp > 0 ? '+' : ''}${(r.cp / 100).toFixed(1)}`;
+      $t.innerHTML = `<b>Kaj če:</b> ${esc(vr.line.join(' '))}<br><b>${esc(r.san)}</b>: <span class="cls ${r.cls}">${CLS_NAME[r.cls]}</span>, ocena ${ev}.` + (!good ? ` Stane ${r.loss} % možnosti. Boljše: <b>${esc(r.best)}</b>.` : '') + (r.reply ? ` Najboljši odgovor: <b>${esc(r.reply.san)}</b> (modra puščica).` : r.mate ? ' Mat.' : '');
+      $a.innerHTML = `${r.reply ? '<button type="button" class="go" data-r="vreply">Odigraj odgovor</button>' : ''}<button type="button" class="go second" data-r="vback">Korak nazaj</button><button type="button" class="go second" data-r="back">Nazaj na partijo</button>`;
+    } catch (err) { $t.textContent = 'Preverjanje ni uspelo: ' + err.message; }
+    busy = false;
+  };
   const go = r => {
-    if (r === 'first') i = -1; else if (r === 'prev') i = Math.max(-1, i - 1); else if (r === 'next') i = Math.min(M.length - 1, i + 1);
-    else if (r === 'err') { let j = M.findIndex((m, x) => x > i && m.c === g.color && BAD.includes(m.cls)); if (j < 0) j = M.findIndex(m => m.c === g.color && BAD.includes(m.cls)); if (j >= 0) i = j; }
+    stopAuto(); retry = null;
+    if (r === 'first') i = -1; else if (r === 'prev') i = Math.max(-1, i - 1); else if (r === 'next') i = Math.min(N - 1, i + 1);
+    else if (r === 'err') { const j = errIdx.find(x => x > i) ?? errIdx[0]; if (j != null) i = j; }
     draw();
   };
-  draw();
+  draw(true);
   if (!rvPos['seen:' + g.url]) { rvPos['seen:' + g.url] = 1; el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
   rvKey = e => { if (!el.isConnected) { rvKey = null; return; } if (e.key === 'ArrowLeft') { e.preventDefault(); go('prev'); } else if (e.key === 'ArrowRight') { e.preventDefault(); go('next'); } };
+  el.querySelector('.graph').addEventListener('click', e => { const r = e.currentTarget.getBoundingClientRect(); stopAuto(); retry = null; i = Math.max(0, Math.min(N - 1, Math.round((e.clientX - r.left) / r.width * N) - 1)); draw(); });
   el.addEventListener('click', async e => {
     const k = e.target.closest('[data-k]')?.dataset.k, r = e.target.closest('[data-r]')?.dataset.r;
-    if (k != null) { i = +k; draw(); return; }
+    if (k != null) { stopAuto(); retry = null; i = +k; draw(); return; }
     if (!r) return;
     if (r === 'try') { if (i < 0) i = 0; startTry(); }
-    else if (r === 'back') draw();
-    else if (r === 'showbest') { const m = M[Math.max(0, i)]; if (m.bu) { B.show(cg, m.fb, { shapes: [B.arrow(m.bu, 'green')] }); $t.innerHTML = `Najboljša poteza je <b>${esc(m.best)}</b> (zelena puščica).`; } }
+    else if (r === 'back') draw(true);
+    else if (r === 'vreply') { const top = vr?.stack[vr.stack.length - 1]; if (top?.reply) explore(top.fen, top.reply.uci.slice(0, 2), top.reply.uci.slice(2, 4)); }
+    else if (r === 'vback') { if (!vr || vr.stack.length <= 2) { draw(true); return; } vr.stack.pop(); vr.line.pop(); const top = vr.stack[vr.stack.length - 1];
+      B.show(cg, top.fen, { last: top.last, shapes: top.reply ? [B.arrow(top.reply.uci, 'blue')] : [], move: (o, d) => explore(top.fen, o, d) }); $t.innerHTML = `<b>Kaj če:</b> ${esc(vr.line.join(' '))}<br>Potegni naslednjo potezo.`; }
+    else if (r === 'showbest') { const m = M[Math.max(0, i)]; if (m.bu) { B.show(cg, m.fb, { shapes: [B.arrow(m.bu, 'green')] }); $t.innerHTML = `${retryBar()}Najboljša poteza je <b>${esc(m.best)}</b> (zelena puščica).`; } }
+    else if (r === 'auto') { if (auto) { stopAuto(); return; } stopAuto(); retry = null; if (i >= N - 1) i = -1; e.target.closest('[data-r]').textContent = '⏸'; auto = setInterval(() => { if (!el.isConnected || i >= N - 1) { stopAuto(); return; } i++; draw(); }, 900); }
+    else if (r === 'line') { stopAuto(); const m = M[i], steps = B.lineFens(m.fb, m.pv); let q = 0; mode = 'line';
+      B.show(cg, m.fb); $t.innerHTML = `Boljša varianta: <b>${esc(m.pv.join(' '))}</b>`; $a.innerHTML = '<button type="button" class="go second" data-r="back">Nazaj na partijo</button>';
+      const step = () => { if (!el.isConnected || mode !== 'line' || q >= steps.length) return; const st = steps[q++]; B.show(cg, st.fen, { last: st.last, shapes: q === 1 ? [B.badge(st.last[1], '★', '#2e9e5b')] : [] }); tick(st.san.includes('x')); lineTimer = setTimeout(step, 850); };
+      lineTimer = setTimeout(step, 450); }
+    else if (r === 'retry') { stopAuto(); retry = { list: errIdx.slice(), pos: 0, fixed: new Set() }; i = retry.list[0]; startTry(); }
+    else if (r === 'rnext') {
+      if (retry && retry.pos + 1 < retry.list.length) { retry.pos++; i = retry.list[retry.pos]; startTry(); }
+      else if (retry) { const fixed = retry.fixed, adj = avgAcc(mine.map(m => (fixed.has(M.indexOf(m)) ? { ...m, loss: 0 } : m))); const n = fixed.size, tot = retry.list.length; retry = null; draw(true);
+        $t.innerHTML = `<b>Popravil si ${n} od ${tot} napak.</b> Natančnost v partiji ${ins.acc} %, s popravljenimi potezami bi bila <b>${adj} %</b>.`; }
+    }
+    else if (r === 'flip') cg.toggleOrientation();
+    else if (r === 'sound') { S.sound = S.sound === false; save(); e.target.closest('[data-r]').textContent = `Zvok: ${S.sound === false ? 'izklopljen' : 'vklopljen'}`; tick(false); }
     else if (r === 'ai') { const m = M[i]; $ai.textContent = 'AI razmišlja…';
-      try { $ai.innerHTML = md(await D.askGemini(S.gemKey, S.gemModel, `Si šahovski trener. Slovensko, največ 5 kratkih stavkov, brez uvoda in brez markdowna. Pozicija pred potezo (FEN): ${m.fb}. Igralec z ratingom ${rating()} je odigral ${m.san}, Stockfish pravi, da je boljše ${m.best}; izguba ${m.loss} % možnosti za zmago. Razloži, zakaj je odigrana poteza slabša, kaj doseže boljša in kateri vzorec naj si zapomni. Ne izmišljuj si dolgih variant.`)); }
+      try { $ai.innerHTML = md(await D.askGemini(S.gemKey, S.gemModel, `Si šahovski trener. Slovensko, največ 5 kratkih stavkov, brez uvoda in brez markdowna. Pozicija pred potezo (FEN): ${m.fb}. Igralec z ratingom ${rating()} je odigral ${m.san}${m.t != null ? ` (porabil ${m.t} s)` : ''}, Stockfish pravi, da je boljše ${m.best}${m.pv ? ' z nadaljevanjem ' + m.pv.join(' ') : ''}; izguba ${m.loss} % možnosti za zmago. Razloži, zakaj je odigrana poteza slabša, kaj doseže boljša in kateri vzorec naj si zapomni. Drži se podane variante.`)); }
       catch (err) { $ai.textContent = err.message; } }
     else go(r);
   });
 }
 
+let allQueue = false;
+async function analyzeAll() {
+  if (allQueue) return; allQueue = true; render();
+  for (const g of live.games.filter(x => x.pgn).slice(0, 8)) { if (!S.gan?.[g.url]?.moves) await analyzeGame(g); }
+  allQueue = false; if (!busyView()) render();
+}
 function wireGames() {
+  $('#anAll')?.addEventListener('click', analyzeAll);
   const byUrl = u => live.games.find(g => g.url === u);
   document.querySelectorAll('[data-an]').forEach(b => b.addEventListener('click', () => { const g = byUrl(b.dataset.an); if (g) { analyzeGame(g); render(); } }));
   document.querySelectorAll('[data-open]').forEach(b => b.addEventListener('click', () => { openGame = openGame === b.dataset.open ? '' : b.dataset.open; render(); }));
@@ -510,4 +611,5 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catc
 document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - live.at > 20000) refresh(true); });
 addEventListener('focus', () => { if (Date.now() - live.at > 20000) refresh(true); });
 render();
+setTimeout(() => { import('./board.js').catch(() => {}); import('./analyze.js').catch(() => {}); }, 1500);
 fetch('config.json').then(r => r.json()).then(c => { CFG = c || {}; }).catch(() => {}).finally(() => refresh());

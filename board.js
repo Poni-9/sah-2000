@@ -35,3 +35,9 @@ export function show(cg, fen, { last, shapes = [], move } = {}) {
 }
 export const arrow = (uci, brush) => ({ orig: uci.slice(0, 2), dest: uci.slice(2, 4), brush });
 export const badge = (sq, text, fill) => ({ orig: sq, label: { text, fill } });
+// Pozicije vzdolž variante (SAN poteze), za predvajanje na šahovnici.
+export function lineFens(fen, sans) {
+  const c = new Chess(fen), out = [];
+  for (const s of sans || []) { try { const m = c.move(s); out.push({ fen: c.fen(), last: [m.from, m.to], san: m.san }); } catch (e) { break; } }
+  return out;
+}
