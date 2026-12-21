@@ -4,7 +4,7 @@ import { coachReport, coachPrompt } from './coach.js';
 import { toast, cache, relDay, fmtTc, lineChart, bars, heat, fmtClock } from './ux.js';
 import * as X from './extra.js';
 
-const VERSION = '2026.12.21-11';
+const VERSION = '2026.12.21-12';
 
 const KEY = 'sah2000';
 const $ = s => document.querySelector(s);
@@ -166,6 +166,10 @@ function withPath(day, mins) {
   const at = blocks.findIndex(b => b.kind === 'T'); let title = day.title;
   if (at >= 0) { blocks[at] = mk(blocks[at].min); if (/^Taktika/.test(title)) title = `Taktika: ${t[0]}`; }
   else if (mins >= 30 && blocks.length) { const w = 10; blocks[0].min = Math.max(5, blocks[0].min - w); blocks.unshift({ ...mk(w), title: `Ogrevanje: ${t[0]}` }); }
+  // otvoritev: dokler je ne obvladaš, pred vsako partijo 5 minut vadnice prvih 10 potez
+  const gi = blocks.findIndex(b => /^Partija/.test(b.title)), op = S.op || { pass: 0, n: 0 };
+  if (gi >= 0 && op.pass < 5 && !blocks.some(b => b.trainer) && blocks[gi].min >= 15) { blocks[gi].min -= 5;
+    blocks.splice(gi, 0, { kind: 'O', min: 5, title: 'Otvoritev: prvih 10 potez', text: 'Kmet v center, skakača in lovca ven, rokada do 10. poteze. Dame ne vodi ven, iste figure ne premikaj dvakrat.', how: 'Odigraj prvih 10 potez proti računalniku. Po vsaki potezi dobiš oceno. Enkrat z belimi, enkrat s črnimi, potem pojdi igrat partijo in naredi isto.', note: `Opravljeno ${op.pass} od 5 (šteje 9 ali 10 potez po načelih in rokada). Potem ta blok izgine.`, links: [], trainer: 'opening' }); }
   return { ...day, title, blocks };
 }
 function pathHtml() {
@@ -945,7 +949,7 @@ function render() {
   setLoading(live.loading);
   $('#offline').hidden = navigator.onLine;
   const an = $('#analyzer'); if (an) mountAnalyzer(an);
-  document.querySelectorAll('.optrain').forEach(el => import('./optrain.js').then(O => O.mountOpening(el, { rating: rating(), esc, tick })));
+  document.querySelectorAll('.optrain').forEach(el => import('./optrain.js').then(O => O.mountOpening(el, { rating: rating(), esc, tick, onDone: (ok, cast) => { S.op = S.op || { pass: 0, n: 0 }; S.op.n++; const good = ok >= 9 && cast; if (good) S.op.pass++; save(); return `<b>${good ? 'Šteje.' : 'Ne šteje (rabiš 9 od 10 in rokado).'}</b> Opravljeno ${S.op.pass} od 5.`; } })));
   wireGames();
   document.querySelectorAll('details[data-fold]').forEach(d => d.addEventListener('toggle', () => { if (d.open) folds.add(d.dataset.fold); else folds.delete(d.dataset.fold); }));
   document.querySelectorAll('.puzzle[data-id]').forEach(el => { const m = S.mistakes.find(x => x.id === el.dataset.id); if (m) { if (lastView === 'napake') mz.t0 = Date.now(); mountPuzzle(el, m, first => { S.pday = S.pday || {}; S.pday[todayIso()] = pdayN(todayIso()) + 1; save(); if (lastView === 'napake') { mz.seen++; mz.solved[m.id] = 1; if (first) { mz.first++; mz.run++; mz.bestRun = Math.max(mz.bestRun, mz.run); } else { mz.run = 0; if (!mz.missed.includes(m.id)) mz.missed.push(m.id); } if (mz.t0) mz.times.push(Math.round((Date.now() - mz.t0) / 1000)); } }); } });

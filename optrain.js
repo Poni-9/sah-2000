@@ -22,17 +22,17 @@ export function judge(before, mv, st) {
   if (mv.piece === 'r') return minorsHome ? { ok: 0, txt: 'Trdnjava pred lahkimi figurami. Najprej skakači in lovci.' } : { ok: 1, txt: 'Trdnjava v igro po končanem razvoju.' };
   return { ok: 1, txt: 'V redu.' };
 }
-export async function mountOpening(el, { rating, esc, tick }) {
+export async function mountOpening(el, { rating, esc, tick, onDone }) {
   const B = await import('./board.js'), A = await import('./analyze.js');
   let color = 'w', c, st, log, busy, N = 10;
   el.innerHTML = `<div class="optop"><b>Vadnica: prvih ${N} potez</b><span class="pick"><button type="button" data-oc="w" aria-pressed="true">Beli</button><button type="button" data-oc="b" aria-pressed="false">Črni</button></span></div>
-    <div class="cgb"></div><p class="msg"></p><ol class="oplog"></ol><div class="actions"><button type="button" class="go second" data-oc="re">Začni znova</button></div>`;
+    <details class="more"><summary>Recept: kaj igrati</summary><p class="how"><b>Beli:</b> 1. e4, 2. Nf3 (skakač), 3. Bc4 (lovec), 4. rokada, 5. d3, 6. Nc3. <b>Črni proti e4:</b> e5, Nc6, Bc5 ali Nf6, rokada, d6. <b>Črni proti d4:</b> d5, Nf6, e6, Be7, rokada. Če nasprotnik kaj visi ali grozi, ima to prednost pred receptom.</p></details><div class="cgb"></div><p class="msg"></p><ol class="oplog"></ol><div class="actions"><button type="button" class="go second" data-oc="re">Začni znova</button></div>`;
   const cg = B.makeBoard(el.querySelector('.cgb'), { fen: new Chess().fen(), orientation: 'white' });
   const say = h => { el.querySelector('.msg').innerHTML = h; }, $log = el.querySelector('.oplog');
   const mine = () => log.length;
   const finish = () => { const ok = log.filter(x => x.ok).length, cast = st.castled;
     say(`<b>Konec: ${ok} od ${log.length} potez po načelih.</b> ${cast ? 'Rokiral si.' : 'Nisi rokiral do 10. poteze: to je najpogostejša napaka v otvoritvi.'} ${ok >= 9 && cast ? 'Odlično, to prenesi v partijo.' : 'Poglej rdeče vrstice spodaj in poskusi znova.'}`);
-    B.show(cg, c.fen(), {}); if (tick) tick('good'); };
+    B.show(cg, c.fen(), {}); if (tick) tick('good'); if (onDone && log.length >= N) { const t = onDone(ok, cast); if (t) el.querySelector('.msg').insertAdjacentHTML('beforeend', ' ' + t); } };
   const reply = async () => { if (c.isGameOver()) return finish(); busy = true; let u = null; try { u = await A.levelMove(c.fen(), Math.max(600, Math.min(1600, rating || 800))); } catch (e) { /* brez računalnika naključna poteza */ }
     if (!el.isConnected) return; let mv = null; try { mv = u ? c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }) : null; } catch (e) { mv = null; } if (!mv) { const ms = c.moves(); mv = c.move(ms[Math.floor(Math.random() * ms.length)]); }
     if (tick) tick(!!mv.captured); busy = false; B.show(cg, c.fen(), { last: [mv.from, mv.to], move: onMove }); if (c.isGameOver()) finish(); };
