@@ -147,3 +147,20 @@ button:disabled{opacity:.5;cursor:default}
 .mv.blunder{color:var(--bad);font-weight:700} .mv.mistake{color:#d9730d;font-weight:700} .mv.inacc{color:#b99400;font-weight:600}
 .mv.cur{background:var(--ink);color:var(--bg)}
 .legend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--muted)}
+
+/* prava šahovnica (chessground) */
+.cgb{width:100%;max-width:480px;aspect-ratio:1/1;border-radius:4px;overflow:hidden;touch-action:none}
+.puzzle .cgb,.gp .cgb{margin:0}
+.gp{max-width:480px}
+.cgb coords{font-size:10px}
+
+/* brez poskakovanja: stalne višine pod šahovnico */
+.rvnav button{height:46px} .rvnav button.wide{font-size:14px;line-height:1.15;padding:0 6px}
+.rvtext{min-height:4.6em;margin:0}
+.rvact{min-height:48px}
+.gp{scroll-margin-top:56px}
+.cgb coords{opacity:.75}
+html{scroll-behavior:auto;overflow-anchor:none}
+
+nav{background:#17212b;color:#e8edf2}
+nav a[aria-current="page"]{background:#f0934a;color:#1a1206}

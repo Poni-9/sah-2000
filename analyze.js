@@ -3,7 +3,8 @@ import { Chess } from './vendor/chess.js';
 
 export { Chess };
 
-const winPct = cp => 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * Math.max(-1500, Math.min(1500, cp)))) - 1);
+// Stockfish 10 pri plitvi globini daje večje številke kot novejše različice, zato je naklon blažji od Lichessovega (0,0037).
+const winPct = cp => 50 + 50 * (2 / (1 + Math.exp(-0.0026 * Math.max(-2000, Math.min(2000, cp)))) - 1);
 
 export function cleanPgn(pgn) {
   // chess.com v PGN zapiše ure in ocene v komentarjih; odstranimo jih, da je branje zanesljivo.
@@ -52,7 +53,7 @@ class Engine {
 const CLS = [['best', 'Najboljša'], ['great', 'Odlična'], ['good', 'Dobra'], ['inacc', 'Nenatančnost'], ['mistake', 'Napaka'], ['blunder', 'Groba napaka']];
 export const CLASS_NAME = Object.fromEntries(CLS);
 // Plitva analiza v otvoritvi rada pretirava, zato prvih 5 potez vsake strani šteje kot otvoritev, razen če gre za resno napako.
-const classify = (loss, isBest, ply) => isBest ? 'best' : ply < 10 && loss < 15 ? 'book' : loss < 2 ? 'great' : loss < 6 ? 'good' : loss < 12 ? 'inacc' : loss < 22 ? 'mistake' : 'blunder';
+const classify = (loss, isBest, ply) => isBest ? 'best' : ply < 10 && loss < 25 ? 'book' : loss < 2 ? 'great' : loss < 6 ? 'good' : loss < 12 ? 'inacc' : loss < 22 ? 'mistake' : 'blunder';
 const moveAcc = loss => Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * loss) - 3.1669));
 
 /**
@@ -98,6 +99,29 @@ export async function reviewGame(pgn, color, { depth = 11, top = 3, onProgress }
   return { found: found.slice(0, top).sort((a, b) => a.ply - b.ply), moves: list, accW: avg(acc.w), accB: avg(acc.b) };
 }
 export async function findMistakes(pgn, color, opts) { return (await reviewGame(pgn, color, opts)).found; }
+
+// Sprotna ocena poteze, ki jo uporabnik sam poskusi na šahovnici.
+let liveEngine = null, queue = Promise.resolve();
+const evalCache = new Map();
+function liveEval(fen, depth) {
+  if (evalCache.has(fen)) return Promise.resolve(evalCache.get(fen));
+  const job = queue.then(async () => {
+    if (!liveEngine) { liveEngine = new Engine(); await liveEngine.init(); }
+    const r = await liveEngine.eval(fen, depth); evalCache.set(fen, r); return r;
+  });
+  queue = job.catch(() => {});
+  return job;
+}
+export async function tryMove(fenBefore, uci, depth = 12) {
+  const c = new Chess(fenBefore);
+  const mv = c.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] || undefined });
+  const e0 = await liveEval(fenBefore, depth);
+  const after = c.isCheckmate() ? 10000 : c.isGameOver() ? 0 : -(await liveEval(c.fen(), depth)).cp;
+  const loss = Math.max(0, winPct(e0.cp) - winPct(after));
+  let best = ''; try { best = new Chess(fenBefore).move({ from: e0.best.slice(0, 2), to: e0.best.slice(2, 4), promotion: e0.best[4] || undefined }).san; } catch (e) { best = ''; }
+  const same = e0.best && e0.best.slice(0, 4) === uci.slice(0, 4);
+  return { san: mv.san, fen: c.fen(), loss: Math.round(loss), cls: classify(loss, same, 99), best, bestUci: e0.best || '' };
+}
 
 export function fenBoard(fen) {
   const rows = fen.split(' ')[0].split('/'), out = [];
