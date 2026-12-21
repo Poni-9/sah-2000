@@ -4,7 +4,7 @@ import { coachReport, coachPrompt } from './coach.js';
 import { toast, cache, relDay, fmtTc, lineChart, bars, heat, fmtClock } from './ux.js';
 import * as X from './extra.js';
 
-const VERSION = '2026.12.21-10';
+const VERSION = '2026.12.21-11';
 
 const KEY = 'sah2000';
 const $ = s => document.querySelector(s);
@@ -962,7 +962,7 @@ function render() {
       const i = pathNow(); if (onPath && n % 5 === 0 && i.idx > 0) { const key = P.PATH[Math.floor(Math.random() * i.idx)][0]; return { angle: key, label: P.THEMES[key][0], review: true }; }
       const key = onPath ? i.key : main; return { angle: key, label: P.THEMES[key][0] }; };
     let lastReq = {};
-    T.mountTactics(box, { esc, tick, feedback, softSwap, token: S.liToken || '', difficulty: S.liToken ? (pathNow().pct != null && pathNow().pct >= 85 ? 'normal' : 'easier') : 'easiest',
+    await T.mountTactics(box, { esc, tick, feedback, softSwap, token: S.liToken || '', difficulty: S.liToken ? (pathNow().pct != null && pathNow().pct >= 85 ? 'normal' : 'easier') : 'easiest',
       pick: n => (lastReq[n] = pick(n)),
       onResult: (pz, first, label) => { const iso = todayIso(); S.tac = S.tac || {}; const d = S.tac[iso] = S.tac[iso] || { n: 0, ok: 0 }; d.n++; if (first) d.ok++;
         const theme = Object.keys(P.THEMES).find(k => P.THEMES[k][0] === label) || main;
@@ -970,7 +970,7 @@ function render() {
         S.path = S.path || {}; const r = P.pathRecord(S.path, theme, first); save();
         const pl = document.querySelector('.pathl'); if (pl) pl.innerHTML = pathLine(r.info);
         return `${r.advanced ? `<b class="cls best">Stopnja opravljena.</b> Naslednja tema: <b>${esc(P.THEMES[r.info.key][0])}</b>. ` : ''}Danes rešenih: ${d.n}, v prvo ${d.ok} (${Math.round(100 * d.ok / d.n)} %). ${onPath ? pathLine(r.info) : ''}`; } });
-    box.scrollIntoView({ block: 'nearest', behavior: calm() ? 'auto' : 'smooth' });
+    requestAnimationFrame(() => box.scrollIntoView({ block: 'center', behavior: calm() ? 'auto' : 'smooth' }));
   }));
   $('#backMain')?.addEventListener('click', e => { e.preventDefault(); S.cur = { iso: todayIso(), k: 0 }; save(); render(); });
   document.querySelectorAll('.pick button[data-min]').forEach(b => b.addEventListener('click', () => { S.nowMin = +b.dataset.min; timer = null; save(); render(); stagger('.colmain > .block', 0, 8); }));
