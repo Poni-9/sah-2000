@@ -4,7 +4,7 @@ import { coachReport, coachPrompt } from './coach.js';
 import { toast, cache, relDay, fmtTc, lineChart, bars, heat, fmtClock } from './ux.js';
 import * as X from './extra.js';
 
-const VERSION = '2026.12.21-6';
+const VERSION = '2026.12.21-7';
 
 const KEY = 'sah2000';
 const $ = s => document.querySelector(s);
@@ -123,16 +123,17 @@ function coachHtml() {
   const th = (live.pz?.themes || []).filter(x => P.THEMES[x.key]).slice(0, 6);
   const when = live.at ? new Date(live.at).toLocaleTimeString('sl-SI', { hour: '2-digit', minute: '2-digit' }) : '';
   const line = [`<b>${t.puzzles}</b> nalog`, t.pct == null ? '' : `<b class="${r.grade}">${t.pct} %</b> pravilnih`, f.medianSec != null ? `<b>${f.medianSec} s</b> na nalogo` : '', t.after != null ? `rating <b>${t.after}</b>${diff != null ? ` (${diff > 0 ? '+' : ''}${diff})` : ''}` : ''].filter(Boolean).join(' · ');
-  const full = `${ai ? `<div class="ai">${md(ai)}</div>` : ''}${list('Kako je šlo', r.went)}${list('Kaj to pomeni', r.means)}
-    ${th.length ? `<table><thead><tr><th>Tema danes</th><th>Nalog</th><th>Pravilnih</th></tr></thead><tbody>${th.map(x => `<tr><td>${esc(P.THEMES[x.key][0])}</td><td>${x.n}</td><td>${x.pct} %</td></tr>`).join('')}</tbody></table>` : ''}
-    <small>Lichess šteje dan po času UTC (od 1.00 do 1.00 po našem zimskem času).${S.liToken ? '' : ' Z Lichess žetonom v Nastavitvah trener vidi še tempo in teme.'}${S.gemKey ? '' : ' Z Gemini ključem dobiš še AI poročilo.'}</small>
-    ${S.gemKey ? `<div class="actions"><button type="button" class="go second" id="coachAi">${ai ? 'Osveži AI poročilo' : 'AI poročilo trenerja'}</button></div>` : ''}`;
+  const aiBtn = S.gemKey ? `<div class="actions"><button type="button" class="go second" id="coachAi">${ai ? 'Osveži AI poročilo' : 'AI poročilo trenerja'}</button></div>` : '';
+  const more = `${fold('coachAi', 'AI poročilo', (ai ? `<div class="ai">${md(ai)}</div>` : `<p class="how">${S.gemKey ? 'Še ni narejeno.' : 'Za AI poročilo vpiši Gemini ključ v Nastavitvah.'}</p>`) + aiBtn)}
+    ${fold('coachNum', 'Razlaga številk', `${list('Kako je šlo', r.went)}${list('Kaj to pomeni', r.means)}<small>Lichess šteje dan po času UTC (od 1.00 do 1.00 po našem zimskem času).${S.liToken ? '' : ' Z Lichess žetonom v Nastavitvah trener vidi še tempo in teme.'}</small>`)}
+    ${th.length ? fold('coachTh', 'Teme danes', `<table><thead><tr><th>Tema</th><th>Nalog</th><th>Pravilnih</th></tr></thead><tbody>${th.map(x => `<tr><td>${esc(P.THEMES[x.key][0])}</td><td>${x.n}</td><td>${x.pct} %</td></tr>`).join('')}</tbody></table>`) : ''}`;
+  const tips = r.improve.slice(1, 3);
   return `<section class="panel coach ${r.grade}" data-sig="${esc(sig)}"><div class="row"><h2>Trener: ${esc(r.headline)}</h2><button type="button" class="mini" id="fbRefresh">Osveži${when ? ' ' + when : ''}</button></div>
     <p class="statline">${line}</p>
-    ${r.improve.length ? `<h3>Naslednjič</h3><ul>${r.improve.slice(0, 3).map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+    ${tips.length ? `<ul>${tips.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
     ${r.next ? `<div class="actions"><a class="go second" href="${esc(r.next.url)}" target="_blank" rel="noopener">${esc(r.next.label)}</a></div>` : ''}
     <p class="msg" id="coachMsg"></p>
-    ${fold('coach', 'Celo poročilo in številke', full)}</section>`;
+    ${more}</section>`;
 }
 async function coachAi(auto) {
   const el = document.querySelector('.coach'); if (!el || !S.gemKey || !live.today) return;
@@ -180,7 +181,7 @@ function viewToday() {
       ${due ? `<p class="note" id="dueNote"><a href="#napake">Ponovi ${due} ${due === 1 ? 'svojo napako' : due === 2 ? 'svoji napaki' : due < 5 ? 'svoje napake' : 'svojih napak'}</a> (5 min), preden začneš.</p>` : ''}
       <ol class="blocks">${day.blocks.map(blockHtml).join('')}</ol>
       <p class="why">${weak ? '<b>Zakaj ta lekcija:</b> po tvojih rezultatih na Lichessu ti ta tema gre najslabše.' : `<b>Cilj faze ${ph.id} (${esc(ph.name)}):</b> ${esc(ph.goal)}`} <b>Jutri:</b> ${esc(tomorrow.title)}.</p>
-      <p class="why"><b>Gumba spodaj:</b> »Lekcija končana« pritisni, ko narediš zgornje bloke. Lekcija se šteje v niz in dnevni cilj, odpre se naslednja. »Zamenjaj lekcijo« ti da drugo temo, ne da bi se ta štela (če ti današnja ne ustreza ali hočeš še eno).</p>
+      ${fold('btnhelp', 'Kaj pomenita gumba spodaj?', `<p class="how">»Lekcija končana« pritisni, ko narediš zgornje bloke. Lekcija se šteje v niz in dnevni cilj, odpre se naslednja. »Zamenjaj lekcijo« ti da drugo temo, ne da bi se ta štela (če ti današnja ne ustreza ali hočeš še eno).</p>`)}
     </div><div class="colside">
       ${coachHtml()}
       ${fold('week', `Ta teden: ${weekDone} od 7 dni · niz ${st.cur} (najdaljši ${st.best})`, `<div class="week">${week.map((d, i) => `<button type="button" data-day="${d.iso}" data-title="${esc(d.title)}" class="${d.iso === iso ? 'today ' : ''}${S.done[d.iso] ? 'full' : ''}"><b>${DAYS[i]}</b><span>${esc(SHORT[d.type])}</span><i>${d.minutes}′</i></button>`).join('')}</div><small>Dotakni se dneva za naslov lekcije. Ta teden ${thisWeek} lekcij, prejšnji ${prevWeek}.</small>`)}
