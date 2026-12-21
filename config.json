@@ -1,6 +1,7 @@
 {
   "platform": "chesscom",
   "username": "",
+  "lichessUser": "poni12345678",
   "manualRating": 800,
   "minutes": 45,
   "appUrl": "https://poni-9.github.io/sah-2000/"

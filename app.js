@@ -12,7 +12,9 @@ function load() { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } ca
 if (S.minutes === 'auto' || !+S.minutes) S.minutes = 45;
 function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* brez shrambe aplikacija še vedno dela */ } }
 
-const live = { profile: null, games: [], stats: null, weak: [], today: null, error: '', loading: false };
+const live = { profile: null, games: [], stats: null, weak: [], today: null, days: [], pz: null, error: '', loading: false, at: 0 };
+let CFG = {};
+const liName = () => S.liUser || (S.platform === 'lichess' ? S.user : '') || CFG.lichessUser || '';
 const todayIso = () => P.isoInLjubljana();
 const minutesFor = () => +S.nowMin || +S.minutes || 45;
 const doneCount = iso => S.done[iso] === true ? 1 : (+S.done[iso] || 0);
@@ -21,8 +23,8 @@ const rating = () => live.profile?.rapid || live.profile?.blitz || +S.manualRati
 const phase = () => P.phaseFor(rating(), S.platform);
 const ctx = () => ({ platform: S.platform, weakThemes: live.weak.map(w => w.key) });
 
-async function refresh() {
-  live.loading = true; live.error = ''; render();
+async function refresh(quiet) {
+  live.loading = true; live.error = ''; if (!quiet) render();
   const jobs = [];
   if (S.user) {
     const prof = S.platform === 'lichess' ? D.lichessProfile : D.chesscomProfile;
@@ -30,13 +32,14 @@ async function refresh() {
     jobs.push(prof(S.user).then(p => { live.profile = p; }).catch(() => { live.error = `Ne najdem uporabnika »${S.user}« ali ni povezave. Uporabljam ročno vpisan rating.`; }));
     jobs.push(games(S.user, 30).then(g => { live.games = g; live.stats = D.summarize(g); }).catch(() => {}));
   }
-  const li = S.liUser || (S.platform === 'lichess' ? S.user : '');
-  if (li) jobs.push(D.lichessToday(li).then(t => { live.today = t; }).catch(() => {}));
+  const li = liName();
+  if (li) jobs.push(D.lichessToday(li).then(t => { live.today = t.today; live.days = t.days; }).catch(() => {}));
+  if (S.liToken) jobs.push(D.lichessPuzzleToday(S.liToken).then(x => { live.pz = x; }).catch(() => {}));
   if (S.liToken) jobs.push(D.lichessWeakThemes(S.liToken).then(w => { live.weak = w.filter(x => P.THEMES[x.key]); }).catch(() => {}));
   await Promise.all(jobs);
   // en zapis ratinga na dan (samo iz profila, ne ročno vpisan): iz tega se računa dejanski tempo
   if (live.profile && (live.profile.rapid || live.profile.blitz)) { const iso = todayIso(), r = rating(); S.hist = (S.hist || []).filter(x => x.iso !== iso).concat({ iso, r }).slice(-800); save(); }
-  live.loading = false; render();
+  live.loading = false; live.at = Date.now(); render();
 }
 
 /* ---------- pogledi ---------- */
@@ -58,11 +61,34 @@ function blockHtml(b, i) {
     <div class="actions">${links}</div></li>`;
 }
 
+function feedbackHtml() {
+  const li = liName();
+  if (!li) return `<section class="panel"><h2>Danes na Lichessu</h2><p class="note">Vpiši Lichess uporabniško ime v <a href="#nastavitve">Nastavitvah</a>, da tukaj vidiš, koliko nalog si rešil in kako natančno.</p></section>`;
+  const t = live.today;
+  if (!t) return `<section class="panel"><h2>Danes na Lichessu</h2><p class="how">${live.loading ? 'Berem podatke…' : 'Podatkov ni bilo mogoče prebrati. Poskusi Osveži.'}</p><div class="actions"><button type="button" class="go second" id="fbRefresh">Osveži</button></div></section>`;
+  const diff = t.before != null && t.after != null ? t.after - t.before : null;
+  let verdict = 'Danes še ni rešenih nalog.', cls = '';
+  if (t.puzzles) {
+    if (t.pct < 70) { verdict = `Prehitro rešuješ: ${t.pct} % je pod ciljem 80 %. Pri vsaki nalogi izračunaj rešitev do konca, preden premakneš. Raje 15 nalog pravilno kot 50 na hitro.`; cls = 'bad'; }
+    else if (t.pct < 80) { verdict = `${t.pct} % je blizu cilja 80 %. Še malo počasneje, posebej pri prvi potezi.`; cls = 'mid'; }
+    else if (t.pct <= 92) { verdict = `${t.pct} % je v ciljnem območju. Tak tempo drži.`; cls = 'good'; }
+    else { verdict = `${t.pct} % pomeni, da so naloge prelahke. Na Lichessu dvigni stopnjo težavnosti na »Težje«.`; cls = 'mid'; }
+  }
+  const th = live.pz?.themes?.filter(x => P.THEMES[x.key]).slice(0, 6) || [];
+  const when = live.at ? new Date(live.at).toLocaleTimeString('sl-SI', { hour: '2-digit', minute: '2-digit' }) : '';
+  return `<section class="panel fb"><div class="row"><h2>Danes na Lichessu</h2><button type="button" class="mini" id="fbRefresh">Osveži${when ? ' (' + when + ')' : ''}</button></div>
+    <div class="stats"><div><b>${t.puzzles}</b><span>rešenih nalog</span></div><div><b>${t.wins}</b><span>pravilnih</span></div><div class="${cls}"><b>${t.pct == null ? '–' : t.pct + ' %'}</b><span>natančnost (cilj 80 %)</span></div>
+    <div><b>${t.after ?? live.profile?.puzzle ?? '–'}</b><span>rating nalog${diff != null ? ` (${diff > 0 ? '+' : ''}${diff} danes)` : ''}</span></div></div>
+    <p class="verdict ${cls}">${esc(verdict)}</p>
+    ${th.length ? `<table><thead><tr><th>Tema danes</th><th>Nalog</th><th>Pravilnih</th></tr></thead><tbody>${th.map(x => `<tr><td>${esc(P.THEMES[x.key][0])}</td><td>${x.n}</td><td>${x.pct} %</td></tr>`).join('')}</tbody></table>${live.pz.avgRating ? `<small>Povprečna težavnost današnjih nalog: ${live.pz.avgRating}.</small>` : ''}` : (S.liToken ? '' : `<small>Z Lichess žetonom v Nastavitvah vidiš tudi razčlenitev po temah.</small>`)}
+    <small>Lichess šteje dan po času UTC (od 1.00 do 1.00 po našem zimskem času). Številke se osvežijo, ko se vrneš v aplikacijo.</small></section>`;
+}
+
 function viewToday() {
   const iso = todayIso(), ph = phase(), k = curK(), mins = minutesFor(), day = P.buildDay(iso, ph.id, mins, ctx(), k);
   const cnt = doneCount(iso);
   const week = P.weekOverview(iso, ph.id, +S.minutes || 45, ctx());
-  const auto = live.today ? `<p class="auto">Danes na Lichessu: ${live.today.puzzles} nalog, ${live.today.games} partij.</p>` : '';
+  const auto = '';
   const date = new Date(P.parseIso(iso)).toLocaleDateString('sl-SI', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
   return `<header class="top">
       <div class="date">${esc(date)}</div>
@@ -73,6 +99,7 @@ function viewToday() {
       ${live.error ? `<p class="err">${esc(live.error)}</p>` : ''}
       ${!S.user ? `<p class="note">Vpiši uporabniško ime v <a href="#nastavitve">Nastavitvah</a>, da se lekcije prilagodijo tvojemu ratingu in partijam.</p>` : ''}
     </header>
+    ${feedbackHtml()}
     ${(() => { const n = P.dueMistakes(S.mistakes, iso).length; return n ? `<p class="note" id="dueNote">Najprej 5 minut: <a href="#napake">ponovi ${n} ${n === 1 ? 'svojo napako' : n === 2 ? 'svoji napaki' : n < 5 ? 'svoje napake' : 'svojih napak'}</a>, ki ${n === 1 ? 'je' : n === 2 ? 'sta' : n < 5 ? 'so' : 'je'} danes na vrsti. Lastne napake se ponavljajo v partijah, zato to prinese največ.</p>` : ''; })()}
     <ol class="blocks">${day.blocks.map(blockHtml).join('')}</ol>
     <div class="actions"><button type="button" class="go ok" id="doneNext">Opravljeno, daj naslednjo lekcijo</button><button type="button" class="go second" id="skipNext">Druga lekcija (brez štetja)</button></div>
@@ -114,6 +141,9 @@ function viewProgress() {
       const sign = v => (v > 0 ? '+' : '') + v;
       return `<section class="panel" id="pace"><h2>Tvoj dejanski tempo</h2><div class="chips"><span class="chip">Začetek <b>${p.start}</b> (${p.startIso})</span><span class="chip">Zdaj <b>${p.now}</b></span><span class="chip">Sprememba <b>${sign(p.change)}</b> v ${p.days} dneh</span>${p.change30 != null ? `<span class="chip">Zadnjih 30 dni <b>${sign(p.change30)}</b></span>` : ''}</div>
         <p>${p.reached ? 'Cilj 2000 je dosežen.' : p.perMonth == null ? `Tempo bo izračunan po 28 dneh podatkov (zdaj ${p.days}). Prej bi bil rezultat naključen.` : p.perMonth > 0 ? `Tempo: <b>${sign(p.perMonth)} točk na mesec</b>. Pri tem tempu je 2000 čez približno <b>${p.months} mesecev</b> (${p.eta}). Z višjim ratingom gre počasneje, zato bo v resnici trajalo dlje.` : `Tempo: <b>${sign(p.perMonth)} točk na mesec</b>. Rating ne raste. Poglej zavihek Napake in najslabšo otvoritev zgoraj; brez analize svojih partij se to ne premakne.`}</p></section>`; })()}
+    ${live.days.length ? `<section class="panel"><h2>Naloge po dnevih</h2>
+      <table><thead><tr><th>Dan</th><th>Nalog</th><th>Natančnost</th><th>Rating</th></tr></thead><tbody>${live.days.filter(d => d.puzzles).slice(0, 10).map(d => `<tr><td>${new Date(d.start).toLocaleDateString('sl-SI', { day: 'numeric', month: 'numeric', timeZone: 'UTC' })}</td><td>${d.puzzles}</td><td>${d.pct} %</td><td>${d.after ?? '–'}</td></tr>`).join('')}</tbody></table>
+      <small>Rating nalog se prvih nekaj dni hitro premika, ker Lichess šele išče tvojo raven. Primerjaj ga po tednih, ne po dnevih.</small></section>` : ''}
     <section class="panel"><h2>Koliko časa za kakšen rezultat</h2>
       <table><thead><tr><th>Na dan</th><th>Realen doseg (Lichess rapid)</th></tr></thead><tbody>${rows.map(x => `<tr><td>${x[0]} min</td><td>${x[1]}</td></tr>`).join('')}</tbody></table>
       <small>To so ocene, ne meritve. Privzeto je 45 min na dan, pri vsaki lekciji pa lahko izbereš, koliko časa imaš.</small>
@@ -267,6 +297,7 @@ function render() {
   $('#backMain')?.addEventListener('click', e => { e.preventDefault(); S.cur = { iso: todayIso(), k: 0 }; save(); render(); });
   document.querySelectorAll('.pick button').forEach(b => b.addEventListener('click', () => { S.nowMin = +b.dataset.min; save(); render(); }));
   $('#pushOn')?.addEventListener('click', enablePush);
+  $('#fbRefresh')?.addEventListener('click', () => refresh());
   $('#aiReview')?.addEventListener('click', async () => {
     const out = $('#aiOut');
     if (!S.gemKey) { out.textContent = 'Za AI pregled vpiši Gemini ključ v Nastavitvah.'; return; }
@@ -285,5 +316,8 @@ function render() {
 }
 addEventListener('hashchange', render);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+// ko se vrneš iz Lichessa v aplikacijo, se številke osvežijo same
+document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - live.at > 20000) refresh(true); });
+addEventListener('focus', () => { if (Date.now() - live.at > 20000) refresh(true); });
 render();
-refresh();
+fetch('config.json').then(r => r.json()).then(c => { CFG = c || {}; }).catch(() => {}).finally(() => refresh());

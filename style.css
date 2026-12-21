@@ -89,3 +89,11 @@ code{font-size:13px}
 .pick button{font:600 15px var(--body);min-width:44px;padding:8px 10px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer;font-variant-numeric:tabular-nums}
 .pick button[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .go.ok{background:var(--ok);border-color:var(--ok);color:#fff}
+
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}
+.stats div{border:1px solid var(--line);border-radius:8px;padding:8px 10px;display:flex;flex-direction:column}
+.stats b{font-size:26px;line-height:1.1;font-variant-numeric:tabular-nums}
+.stats span{font-size:13px;color:var(--muted)}
+.stats .bad b,.verdict.bad{color:var(--bad)} .stats .good b,.verdict.good{color:var(--ok)} .stats .mid b{color:var(--accent)}
+.verdict{font-weight:600;font-size:15px}
+.mini{font:500 13px var(--body);padding:6px 10px;border-radius:8px;border:1px solid var(--line);background:transparent;color:var(--ink);cursor:pointer;white-space:nowrap}
