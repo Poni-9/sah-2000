@@ -49,11 +49,17 @@ class Engine {
   quit() { try { this.w.terminate(); } catch (e) { /* že ustavljen */ } }
 }
 
+const CLS = [['best', 'Najboljša'], ['great', 'Odlična'], ['good', 'Dobra'], ['inacc', 'Nenatančnost'], ['mistake', 'Napaka'], ['blunder', 'Groba napaka']];
+export const CLASS_NAME = Object.fromEntries(CLS);
+const classify = (loss, isBest) => isBest ? 'best' : loss < 2 ? 'great' : loss < 5 ? 'good' : loss < 10 ? 'inacc' : loss < 20 ? 'mistake' : 'blunder';
+const moveAcc = loss => Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * loss) - 3.1669));
+
 /**
- * Vrne do `top` največjih napak igralca barve `color` ('w' ali 'b').
+ * Celoten pregled partije: vsaka poteza z oceno, razredom in boljšo potezo, natančnost obeh strani
+ * in do `top` največjih napak igralca barve `color` ('w' ali 'b').
  * onProgress(opravljeno, vseh)
  */
-export async function findMistakes(pgn, color, { depth = 11, top = 3, onProgress } = {}) {
+export async function reviewGame(pgn, color, { depth = 11, top = 3, onProgress } = {}) {
   const { moves, startFen } = movesFromPgn(pgn);
   if (moves.length < 8) throw new Error('Partija je prekratka za analizo (manj kot 4 poteze).');
   const game = startFen ? new Chess(startFen) : new Chess();
@@ -71,24 +77,26 @@ export async function findMistakes(pgn, color, { depth = 11, top = 3, onProgress
     }
   } finally { eng.quit(); }
 
-  const found = [];
-  for (let i = 4; i < fens.length - 1; i++) {
+  const list = [], found = [], acc = { w: [], b: [] };
+  for (let i = 0; i < fens.length - 1; i++) {
     const m = moves[i];
-    if (m.color !== color) continue;
-    const before = evals[i].cp, after = -evals[i + 1].cp; // oboje z vidika igralca
-    const loss = winPct(before) - winPct(after);
-    const bestUci = evals[i].best;
-    const playedUci = m.from + m.to + (m.promotion || '');
-    if (!bestUci || bestUci === playedUci || loss < 8) continue;
-    const c = new Chess(fens[i]);
-    let bestSan = bestUci;
-    try { bestSan = c.move({ from: bestUci.slice(0, 2), to: bestUci.slice(2, 4), promotion: bestUci[4] || undefined }).san; } catch (e) { continue; }
-    found.push({ ply: i, moveNo: Math.floor(i / 2) + 1, fen: fens[i], color, played: m.san, best: bestSan, bestUci,
-      loss: Math.round(loss), before: Math.round(before), after: Math.round(after), line: evals[i].pv.split(' ').slice(0, 6).join(' ') });
+    const before = evals[i].cp, after = -evals[i + 1].cp; // oboje z vidika igralca na potezi
+    const loss = Math.max(0, winPct(before) - winPct(after));
+    const bestUci = evals[i].best, playedUci = m.from + m.to + (m.promotion || '');
+    let bestSan = '';
+    if (bestUci) { try { bestSan = new Chess(fens[i]).move({ from: bestUci.slice(0, 2), to: bestUci.slice(2, 4), promotion: bestUci[4] || undefined }).san; } catch (e) { bestSan = ''; } }
+    const cls = classify(loss, bestUci === playedUci || !bestSan);
+    acc[m.color].push(moveAcc(loss));
+    const wWin = m.color === 'w' ? winPct(after) : 100 - winPct(after);
+    list.push({ n: Math.floor(i / 2) + 1, c: m.color, san: m.san, uci: playedUci, fb: fens[i], fa: fens[i + 1], best: bestSan, bu: bestUci || '', loss: Math.round(loss), cls, ww: Math.round(wWin), cp: Math.round(m.color === 'w' ? after : -after) });
+    if (m.color === color && i >= 4 && bestSan && bestUci !== playedUci && loss >= 8)
+      found.push({ ply: i, moveNo: Math.floor(i / 2) + 1, fen: fens[i], color, played: m.san, best: bestSan, bestUci, loss: Math.round(loss), before: Math.round(before), after: Math.round(after), line: evals[i].pv.split(' ').slice(0, 6).join(' ') });
   }
   found.sort((a, b) => b.loss - a.loss);
-  return found.slice(0, top).sort((a, b) => a.ply - b.ply);
+  const avg = a => a.length ? Math.round(a.reduce((x, y) => x + y, 0) / a.length) : null;
+  return { found: found.slice(0, top).sort((a, b) => a.ply - b.ply), moves: list, accW: avg(acc.w), accB: avg(acc.b) };
 }
+export async function findMistakes(pgn, color, opts) { return (await reviewGame(pgn, color, opts)).found; }
 
 export function fenBoard(fen) {
   const rows = fen.split(' ')[0].split('/'), out = [];
