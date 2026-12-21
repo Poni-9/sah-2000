@@ -64,17 +64,33 @@ export async function lichessGames(user, max = 30) {
   });
 }
 
-// Koliko nalog in partij je bilo danes narejenih na Lichessu (javni podatek).
-export async function lichessToday(user) {
+// Naloge in partije po dnevih z Lichessa (javni podatek, brez žetona). Dan je po času UTC.
+export async function lichessDays(user) {
   const a = await getJson(`https://lichess.org/api/user/${encodeURIComponent(user)}/activity`);
-  const start = new Date(); start.setHours(0, 0, 0, 0);
-  let puzzles = 0, games = 0;
-  for (const it of a) {
-    if ((it.interval?.end || 0) <= start.getTime()) continue;
-    const s = it.puzzles?.score; if (s) puzzles += (s.win || 0) + (s.loss || 0) + (s.draw || 0);
+  return a.map(it => {
+    const s = it.puzzles?.score || {}; let games = 0;
     for (const k of Object.keys(it.games || {})) { const x = it.games[k]; games += (x.win || 0) + (x.loss || 0) + (x.draw || 0); }
+    return { start: it.interval?.start || 0, end: it.interval?.end || 0, wins: s.win || 0, losses: (s.loss || 0) + (s.draw || 0), before: s.rp?.before ?? null, after: s.rp?.after ?? null, games };
+  }).map(d => ({ ...d, puzzles: d.wins + d.losses, pct: d.wins + d.losses ? Math.round(100 * d.wins / (d.wins + d.losses)) : null }));
+}
+export async function lichessToday(user) {
+  const days = await lichessDays(user), now = Date.now();
+  const t = days.find(d => d.start <= now && now < d.end);
+  return { today: t || { puzzles: 0, wins: 0, losses: 0, pct: null, before: null, after: null, games: 0 }, days };
+}
+
+// Današnje naloge po temah. Rabi osebni Lichess žeton s pravico puzzle:read.
+export async function lichessPuzzleToday(token) {
+  const r = await fetch('https://lichess.org/api/puzzle/activity?max=200', { headers: { Authorization: `Bearer ${token}`, Accept: 'application/x-ndjson' } });
+  if (!r.ok) throw new Error(`${r.status} puzzle activity`);
+  const start = new Date(); start.setUTCHours(0, 0, 0, 0);
+  const by = {}; let n = 0, sum = 0;
+  for (const line of (await r.text()).split('\n').filter(Boolean)) {
+    const x = JSON.parse(line); if ((x.date || 0) < start.getTime()) continue;
+    n++; sum += x.puzzle?.rating || 0;
+    for (const th of x.puzzle?.themes || []) { const o = (by[th] ||= { key: th, n: 0, wins: 0 }); o.n++; if (x.win) o.wins++; }
   }
-  return { puzzles, games };
+  return { n, avgRating: n ? Math.round(sum / n) : null, themes: Object.values(by).map(o => ({ ...o, pct: Math.round(100 * o.wins / o.n) })).sort((a, b) => b.n - a.n) };
 }
 
 // Najšibkejše taktične teme zadnjih 30 dni. Rabi osebni Lichess žeton s pravico puzzle:read.
