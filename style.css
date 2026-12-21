@@ -179,7 +179,7 @@ nav a[aria-current="page"]{background:#f0934a;color:#1a1206}
 button,a{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 .go,.mini,.pick button,.rvnav button,.mv{transition:background-color .12s,transform .08s,opacity .12s}
 .go:active,.rvnav button:active,.pick button:active{transform:scale(.98)}
-#view>*{animation:fadein .16s ease-out}
+
 @keyframes fadein{from{opacity:.4}to{opacity:1}}
 @media (prefers-reduced-motion:reduce){#view>*{animation:none}}
 
@@ -354,7 +354,7 @@ input[type="search"]{min-height:44px}
 .secret{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center}
 form .msg{min-height:1.4em;font-size:14px}
 /* gladkost */
-::view-transition-old(root),::view-transition-new(root){animation-duration:.14s}
+
 main{padding-top:14px}
 h1{font-size:24px}
 .top .date{line-height:1.35}
@@ -393,3 +393,48 @@ html[data-calm] *,html[data-calm] *::before,html[data-calm] *::after{animation:n
 .rvnav button svg{width:22px;height:22px;fill:currentColor;display:block;margin:auto;pointer-events:none}
 .coachb .rvtext{min-width:0}
 .rvx{min-height:44px} .rvx .go{flex:1 1 150px} .rvx .rvwhy{width:auto}
+
+/* 2026.12.21-9: mehki premiki */
+:root{--ease:cubic-bezier(.22,.8,.3,1);interpolate-size:allow-keywords}
+a,button,summary,select,.game,.mv{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.cgb{touch-action:none}
+/* šahovnica: puščice, oznake in obarvana polja se pojavijo mehko */
+@keyframes shapein{from{opacity:0}to{opacity:1}} @keyframes popin{from{opacity:0;transform:scale(.6)}to{opacity:1;transform:none}}
+.cgb .cg-shapes g>*{animation:shapein .2s var(--ease)} .cgb .cg-custom-svgs>*{animation:shapein .22s var(--ease)}
+.cgb cg-board square.last-move,.cgb cg-board square[class*="c-"],.cgb cg-board square.move-dest,.cgb cg-board square.selected{animation:shapein .16s ease-out}
+.cgb cg-board piece{will-change:transform} .cgb cg-board piece.dragging{filter:drop-shadow(0 6px 6px rgba(0,0,0,.35));cursor:grabbing}
+.cgb cg-board square.move-dest{transition:background-color .12s}
+/* ocena, graf, seznam potez */
+.evalv i{transition:height .45s var(--ease)} .evalv span,.clk,.tm b,.statline b,.goal b{font-variant-numeric:tabular-nums}
+.graph .gcur{transition:transform .28s var(--ease)}
+.moves{overscroll-behavior:contain} .mv{transition:background-color .18s,color .18s,transform .08s} .mv:active{transform:scale(.96)}
+.cico{transition:background-color .25s} .pl{transition:opacity .2s} .pl.turn .clk{transition:background-color .2s,color .2s}
+/* gumbi in vrstice */
+.go,.mini,.pick button,.rvnav button,.game,.gamecard,nav a{transition:background-color .16s,color .16s,border-color .16s,transform .1s var(--ease),box-shadow .16s,opacity .16s}
+.go:active,.mini:active,.rvnav button:active,.pick button:active,.gamecard:active{transform:scale(.97)} nav a:active{transform:scale(.94)}
+.bar i{transition:width .6s var(--ease)}
+/* zložljivi deli se odprejo in zaprejo z animacijo višine */
+details.fold::details-content,details.rvmore::details-content{block-size:0;overflow:hidden;opacity:0;transition:block-size .28s var(--ease),opacity .22s,content-visibility .28s allow-discrete}
+details.fold[open]::details-content,details.rvmore[open]::details-content{block-size:auto;opacity:1}
+details>summary{transition:color .15s}
+/* obvestila, nalaganje */
+.toast{animation:toastin .26s var(--ease)} .toast.out{transition:opacity .22s,transform .22s var(--ease)}
+.dock,nav{transform:translateZ(0);backface-visibility:hidden}
+.pick.filt,.chips{scroll-behavior:smooth;-webkit-overflow-scrolling:touch}
+.rvtext,.rvact,.ai,.msg{backface-visibility:hidden}
+@media (prefers-reduced-motion:reduce){.cgb .cg-shapes g>*,.cgb .cg-custom-svgs>*,.cgb cg-board square{animation:none!important}}
+
+/* 2026.12.21-10: pot in naloge v aplikaciji, lekcija najprej */
+.tac{display:flex;flex-direction:column;gap:8px} .tac:empty{display:none} .tachead{display:flex;justify-content:space-between;gap:8px;align-items:baseline;font-size:14px} .tachead .tr{color:var(--muted);font-variant-numeric:tabular-nums}
+.tac .msg{min-height:2.8em;margin:0} .tprog{margin:0;font-size:13.5px;color:var(--muted);min-height:1.2em} .tprog b{color:var(--ink)}
+.pathl{font-size:13.5px}
+.path{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
+.path li{display:grid;grid-template-columns:1fr auto;gap:2px 10px;padding:7px 10px;border-radius:8px;background:var(--soft);font-size:14.5px}
+.path li span{color:var(--muted);font-size:13px;white-space:nowrap} .path li small{grid-column:1/-1;color:var(--muted)}
+.path li.done b{color:var(--ok)} .path li.now{outline:2px solid var(--accent)} .path li.lock{opacity:.55}
+.colside .goals{grid-template-columns:repeat(2,1fr)}
+.dock .go{flex:1}
+.tac,.optrain,.cgb,.puzzle{scroll-margin:64px 0 150px}
+body:has(.tac[data-on]) .dock,body:has(.optrain) .dock{position:static;margin-top:12px;box-shadow:none;background:transparent;padding-left:0;padding-right:0;transform:none}
+
+.dock{grid-template-columns:1fr} @media(max-width:859px){.dock .go{width:100%}}

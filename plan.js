@@ -286,3 +286,34 @@ export function ratingPace(hist, iso, goal = GOAL) {
   }
   return out;
 }
+
+// ---------- Pot: taktika po vrsti, ena tema naenkrat ----------
+// Naslednja stopnja se odpre, ko v trenutni rešiš vsaj `need` nalog in jih je od zadnjih `need` v prvo pravilnih vsaj `pct` %.
+export const PATH_NEED = 20, PATH_PCT = 80;
+export const PATH = [
+  ['mateIn1', 'Najprej moraš videti mat, ko je na šahovnici. Brez tega dobljenih partij ne zaključiš.'],
+  ['hangingPiece', 'Pod ratingom 1000 večino partij odloči figura, ki je zastonj. Najprej se nauči, da jo vidiš in vzameš.'],
+  ['fork', 'Najpogostejši način, kako dobiš figuro: en napad na dve tarči.'],
+  ['pin', 'Vezana figura ne brani in se ne more umakniti. Druga najpogostejša taktika.'],
+  ['skewer', 'Obratno od vezave: vrednejša figura se umakne in za njo pobereš drugo.'],
+  ['mateIn2', 'Prvič računaš dve potezi naprej: moja poteza, njegov odgovor, moj mat.'],
+  ['backRankMate', 'Vzorec, ki se na tvojem nivoju pojavi skoraj v vsaki partiji s trdnjavami.'],
+  ['discoveredAttack', 'Ena poteza, dve grožnji: figura se umakne in odpre napad druge.'],
+  ['capturingDefender', 'Preštej napadalce in branilce. Če branilca lahko odstraniš, je figura tvoja.'],
+  ['trappedPiece', 'Figura brez umika je izgubljena, tudi če je še nihče ne napada.'],
+  ['doubleCheck', 'Najmočnejši šah: kralj se mora premakniti, vse ostalo odpade.'],
+  ['deflection', 'Branilca prisiliš stran od tega, kar brani.'],
+  ['mateIn3', 'Tri poteze naprej, samo prisilne poteze. Zadnja stopnja osnov.'],
+];
+export function pathInfo(path) {
+  const p = path || {}, idx = Math.min(p.idx || 0, PATH.length - 1), key = PATH[idx][0], h = (p.hist || {})[key] || [], last = h.slice(-PATH_NEED);
+  const ok = last.filter(Boolean).length, pct = last.length ? Math.round(100 * ok / last.length) : null;
+  return { idx, key, why: PATH[idx][1], total: PATH.length, solved: h.length, last: last.length, ok, pct, need: PATH_NEED, needOk: Math.ceil(PATH_NEED * PATH_PCT / 100), done: !!p.done };
+}
+// Zapiše rezultat naloge; vrne { advanced, info }. `path` se spremeni na mestu.
+export function pathRecord(path, theme, ok) {
+  path.hist = path.hist || {}; (path.hist[theme] = path.hist[theme] || []).push(ok ? 1 : 0); if (path.hist[theme].length > 60) path.hist[theme] = path.hist[theme].slice(-60);
+  const i = pathInfo(path); let advanced = false;
+  if (theme === i.key && i.last >= PATH_NEED && i.pct >= PATH_PCT) { if (i.idx < PATH.length - 1) { path.idx = i.idx + 1; advanced = true; } else if (!path.done) { path.done = true; advanced = true; } }
+  return { advanced, info: pathInfo(path) };
+}

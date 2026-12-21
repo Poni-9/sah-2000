@@ -18,7 +18,7 @@ export function toUci(fen, orig, dest) {
 export function makeBoard(el, { fen, orientation }) {
   return Chessground(el, {
     fen, orientation, coordinates: globalThis.SAH_COORDS !== false, turnColor: turn(fen),
-    animation: { enabled: true, duration: 220 },
+    animation: { enabled: true, duration: 260 },
     highlight: { lastMove: true, check: true },
     movable: { free: false, color: undefined, dests: new Map(), showDests: true },
     premovable: { enabled: false }, draggable: { enabled: true, showGhost: true }, selectable: { enabled: true },
@@ -26,13 +26,16 @@ export function makeBoard(el, { fen, orientation }) {
   });
 }
 // Postavi pozicijo; `move` = funkcija(orig, dest), če sme uporabnik potegniti potezo.
-export function show(cg, fen, { last, shapes = [], move, tint } = {}) {
+export function show(cg, fen, { last, shapes = [], move, tint, jump } = {}) {
+  // skok čez več potez: brez animacije, da figure ne letijo križem po šahovnici
+  if (jump) cg.set({ animation: { enabled: false } });
   cg.set({
     fen, turnColor: turn(fen), lastMove: last || undefined, check: inCheck(fen),
     highlight: { lastMove: true, check: true, custom: new Map(tint && last ? [[last[0], 'c-' + tint], [last[1], 'c-' + tint]] : []) },
     movable: { free: false, color: move ? turn(fen) : undefined, dests: move ? dests(fen) : new Map(), showDests: true, events: { after: move || (() => {}) } },
   });
   cg.setAutoShapes(shapes);
+  if (jump) cg.set({ animation: { enabled: true } });
 }
 export const arrow = (uci, brush) => ({ orig: uci.slice(0, 2), dest: uci.slice(2, 4), brush });
 export const badge = (sq, text, fill) => ({ orig: sq, label: { text, fill } });
