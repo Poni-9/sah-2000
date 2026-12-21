@@ -13,15 +13,15 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<header class="appbar"><span class="brand">Šah 2000</span><span id="offline" hidden>Brez povezave: prikazani so zadnji znani podatki</span></header>
 <nav aria-label="Glavni meni">
-  <span class="brand">Šah 2000</span>
-  <a href="#danes">Danes</a>
-  <a href="#partije">Partije</a>
-  <a href="#napake">Napake</a>
-  <a href="#napredek">Napredek</a>
-  <a href="#nastavitve" aria-label="Nastavitve" title="Nastavitve">⚙</a>
+  <a href="#danes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 2v3M17 2v3M4 9h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zm4 8h2v2H9z"/></svg><span>Danes</span></a>
+  <a href="#partije"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zM4 12h16M12 4v16M4 8h8M12 16h8"/></svg><span>Partije</span></a>
+  <a href="#napake"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 5a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm0 3.2v1.6"/></svg><span>Napake</span></a>
+  <a href="#napredek"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Napredek</span></a>
+  <a href="#nastavitve"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg><span>Nastavitve</span></a>
 </nav>
-<div id="loading" hidden>Berem tvoje podatke…</div>
+<div id="loading" aria-hidden="true"></div>
 <main id="view"><p class="note">Nalagam…</p></main>
 <footer><a href="https://github.com/Poni-9/sah-2000" target="_blank" rel="noopener">Koda na GitHubu</a> · naloge: Lichess · računalnik: Stockfish</footer>
 <script type="module" src="app.js"></script>

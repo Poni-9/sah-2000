@@ -27,17 +27,19 @@ export function coachReport(f) {
     else { grade = 'mid'; means.push(`${f.pct} % pomeni, da so naloge prelahke. Iz njih se ne učiš več veliko.`); }
 
     if (f.medianSec != null && f.medianSec < 30 && f.pct < 80) means.push(`${f.medianSec} s na nalogo je prehitro. Naloga tvoje težavnosti zahteva 45–90 s, če jo izračunaš do konca.`);
-    if (f.puzzles > 40) means.push(`${f.puzzles} nalog v enem dnevu je preveč. Po 25–30 nalogah zbranost pade in začneš klikati na občutek.`);
+    const cap = f.cap || 25;
+    if (f.puzzles > cap * 1.6) means.push(`${f.puzzles} nalog v enem dnevu je preveč (tvoja meja je ${cap}). Po 25–30 nalogah zbranost pade in začneš klikati na občutek.`);
     if (diff != null && f.before === 1500) means.push('Rating nalog 1500 je začetna vrednost novega računa. Padec danes je iskanje tvoje prave ravni, ne nazadovanje.');
     else if (diff != null && diff <= -60) means.push(`Padec za ${-diff} točk v enem dnevu je znak utrujenosti ali hitenja, ne slabšega znanja.`);
 
     if (f.pct < 80) improve.push('Pred prvim klikom povej (v glavi) celo varianto: moja poteza, njegov najboljši odgovor, moja naslednja. Če odgovora ne najdeš, še ne klikaj.');
     if (f.medianSec != null && f.medianSec < 30) improve.push('Postavi si spodnjo mejo 40 s na nalogo. Tudi če rešitev vidiš takoj, preveri nasprotnikov najboljši odgovor.');
-    if (f.puzzles > 40) improve.push('Jutri največ 25 nalog. Ko jih narediš, nehaj, tudi če imaš še čas, in preostanek porabi za partijo.');
+    if (f.puzzles > (f.cap || 25) * 1.6) improve.push(`Jutri največ ${f.cap || 25} nalog. Ko jih narediš, nehaj, tudi če imaš še čas, in preostanek porabi za partijo.`);
     if (f.pct > 92) improve.push('Na Lichessu nastavi stopnjo težavnosti na »Težje«.');
     if (weakest && weakest.pct < 70) { improve.push(`Naslednjo lekcijo taktike začni s temo ${THEMES[weakest.key][0]}: danes ${weakest.pct} % od ${weakest.n}.`); next = { label: `Vadi: ${THEMES[weakest.key][0]}`, url: `https://lichess.org/training/${weakest.key}` }; }
     if (f.pct < 80) improve.push('Po vsaki zgrešeni nalogi poglej rešitev in si reci, kateri motiv je bil. Šele potem naslednja.');
   }
+  if (f.game && f.game.n >= 2) { if (f.game.weak) means.push(`V partijah si najšibkejši ${f.game.weak[0]} (${f.game.weak[1]} % natančnosti v ${f.game.n} analiziranih).`); if (f.game.badTimed >= 3 && f.game.fast * 2 >= f.game.badTimed) { means.push(`${f.game.fast} od ${f.game.badTimed} napak v partijah si odigral v manj kot 5 sekundah.`); improve.push('V partiji pred vsako potezo preštej do tri in preveri, kaj nasprotnik grozi. Večina tvojih napak nastane v prvih sekundah.'); } }
   if (f.gamesToday) went.push(`Odigral si ${f.gamesToday} ${f.gamesToday === 1 ? 'partijo' : 'partij'}.`);
   if (f.games7 === 0) { means.push('V zadnjih 7 dneh nisi odigral nobene partije. Sama taktika ratinga v partijah ne dvigne, ker je ne vadiš pod uro in proti nasprotniku.'); improve.push('Ta teden odigraj vsaj dve partiji 10+0 ali daljši in eno analiziraj v zavihku Napake.'); }
 

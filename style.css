@@ -251,3 +251,114 @@ body[data-board="gray"]{--bl:#dcdcdc;--bd:#8a8a8a}
 .mv.brill{color:#3cc4c8}
 .gp{max-width:500px}
 @media (max-width:520px){.block.game{padding:12px 8px} .evalv{flex-basis:13px} .bwrap{gap:4px}}
+
+/* ================= velika izboljšava vmesnika (2026.12.21-4) ================= */
+html[data-look="light"]{--bg:#f3f1ec;--surface:#fff;--ink:#22201d;--muted:#66625b;--line:#dcd8d0;--accent:#5f9a2f;--accent-ink:#fff;--ok:#3f8a25;--bad:#c0392b;--soft:#ebe8e1;color-scheme:light}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%;overscroll-behavior-y:contain}
+body{padding-bottom:calc(64px + env(safe-area-inset-bottom));font-variant-numeric:tabular-nums}
+footer{display:none}
+/* zgornja vrstica in spodnji meni (telefon) */
+.appbar{position:sticky;top:0;z-index:50;display:flex;align-items:center;gap:10px;min-height:44px;padding:6px 16px;padding-top:calc(6px + env(safe-area-inset-top));background:#1c1b19;color:#f1efea;border-bottom:1px solid #3a3835}
+.appbar .brand{font-weight:800;letter-spacing:.02em}
+#offline{font-size:12.5px;color:#f2c06b;margin-left:auto;text-align:right}
+nav{position:fixed;top:auto;bottom:0;left:0;right:0;z-index:60;display:grid;grid-template-columns:repeat(5,1fr);gap:0;padding:4px 4px calc(4px + env(safe-area-inset-bottom));overflow:visible;border-bottom:0;border-top:1px solid #3a3835;background:#1c1b19}
+nav a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:52px;padding:4px 2px;border-radius:10px;font-size:11.5px;color:#b9b5ad;flex:none}
+nav a svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+nav a[aria-current="page"]{background:transparent;color:#9fd66a}
+nav a[aria-current="page"] span{font-weight:700}
+@media (min-width:900px){
+  body{padding-bottom:24px}
+  nav{position:sticky;top:44px;bottom:auto;display:flex;justify-content:center;gap:6px;padding:6px 16px;border-top:0;border-bottom:1px solid #3a3835}
+  nav a{flex-direction:row;gap:8px;min-height:40px;padding:6px 14px;font-size:14px}
+  nav a[aria-current="page"]{background:#2f3a25}
+}
+/* tanka vrstica nalaganja: nič ne premakne postavitve */
+#loading{position:fixed;top:0;left:0;right:0;height:3px;z-index:80;padding:0;pointer-events:none;overflow:hidden;opacity:0;transition:opacity .2s}
+#loading.on{opacity:1}
+#loading::before{content:"";position:absolute;inset:0;width:40%;background:var(--accent);animation:loadbar 1.1s ease-in-out infinite}
+@keyframes loadbar{0%{transform:translateX(-100%)}100%{transform:translateX(250%)}}
+[aria-busy="true"]{opacity:.6;pointer-events:none}
+/* obvestila */
+#toasts{position:fixed;left:12px;right:12px;bottom:calc(76px + env(safe-area-inset-bottom));z-index:90;display:flex;flex-direction:column;gap:8px;align-items:center;pointer-events:none}
+.toast{pointer-events:auto;display:flex;align-items:center;gap:12px;max-width:520px;background:#111;color:#fff;border-radius:10px;padding:10px 14px;font-size:14.5px;box-shadow:0 6px 20px rgba(0,0,0,.4);animation:toastin .18s ease-out}
+.toast button{font:700 14px var(--body);background:transparent;border:0;color:#9fd66a;cursor:pointer;padding:4px 2px}
+.toast.out{opacity:0;transform:translateY(6px);transition:all .2s}
+@keyframes toastin{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@media (min-width:900px){#toasts{bottom:24px}}
+/* stalne mere gumbov: nič ne skače */
+.go{min-height:48px;display:inline-flex;align-items:center;justify-content:center;line-height:1.2}
+.mini{min-height:34px;display:inline-flex;align-items:center;text-decoration:none}
+.actions{min-height:0}
+/* Danes */
+.pick{flex-wrap:nowrap;gap:0;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--surface)}
+.pick button{flex:1 1 0;min-width:0;border:0;border-radius:0;border-right:1px solid var(--line);padding:10px 2px;background:transparent}
+.pick button:last-child{border-right:0}
+.pick button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink)}
+.pick.filt{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+.pick.filt button{flex:0 0 auto;padding:9px 12px;font-size:14px;white-space:nowrap} .pick.filt b{font-weight:500;opacity:.75}
+.goals{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.goal{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:5px;min-width:0}
+.goal span{font-size:12.5px;color:var(--muted)} .goal b{font-size:15px} .goal .bar{height:6px}
+.goal.done b{color:var(--ok)} .goal.over b{color:var(--bad)} .goal.over .bar i{background:var(--bad)}
+.focus{background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:8px;padding:9px 12px;font-size:14.5px}
+.why{font-size:13.5px;color:var(--muted)}
+.tm{display:flex;align-items:center;gap:8px;white-space:nowrap} .tm b{font-size:16px;min-width:3.2em;text-align:right}
+details.more>summary{cursor:pointer;color:var(--muted);font-size:14px;padding:2px 0} details.more[open]{display:flex;flex-direction:column;gap:8px}
+.week button{border:1px solid var(--line);border-radius:8px;padding:6px 2px;display:flex;flex-direction:column;font:inherit;font-size:12px;min-width:0;background:transparent;color:var(--ink);cursor:pointer;align-items:center}
+.week button.today{background:var(--soft);border-color:var(--ink)} .week button.full{border-color:var(--ok);color:var(--ok)}
+.dock{position:fixed;left:0;right:0;bottom:calc(61px + env(safe-area-inset-bottom));z-index:55;display:grid;grid-template-columns:1.4fr 1fr;gap:8px;padding:8px 12px;background:linear-gradient(to top,var(--bg) 70%,transparent)}
+#settings .dock{grid-template-columns:1fr}
+body[data-view="danes"] main,body[data-view="nastavitve"] main{padding-bottom:84px}
+#settings{display:flex;flex-direction:column;gap:18px}
+.cols{display:flex;flex-direction:column;gap:18px} .colmain,.colside{display:flex;flex-direction:column;gap:14px;min-width:0}
+@media (min-width:900px){
+  .cols{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);align-items:start}
+  .dock{position:static;background:none;padding:0;max-width:520px}
+  body[data-view="danes"] main,body[data-view="nastavitve"] main{padding-bottom:32px}
+  .blocks{grid-template-columns:1fr}
+}
+/* Partije */
+.glist{gap:8px} .dayh{list-style:none;font-size:12.5px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;padding:6px 2px 0}
+.block.game{padding:10px 12px;gap:8px;border-left-width:0}
+.grow{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center}
+.rb{width:30px;height:30px;border-radius:7px;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:18px;color:#fff;background:#8a8782}
+.rb.win{background:#6aa33a} .rb.loss{background:#d05048}
+.gmain{display:flex;flex-direction:column;min-width:0} .gmain b{font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .gmain small{display:inline;font-weight:500}
+.gmain span{font-size:13px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gmain em{font-style:normal;font-weight:700} em.up,b.up{color:var(--ok)} em.down,b.down{color:var(--bad)}
+.gacc{min-width:46px;text-align:right;font-size:15px}
+.gsum{font-size:14px;color:var(--muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.gbtn{display:grid;grid-template-columns:1fr 48px;gap:8px;align-items:start}
+.gmore{position:relative} .gmore>summary{list-style:none;display:flex;align-items:center;justify-content:center;height:48px;border-radius:10px;background:var(--soft);cursor:pointer;font-size:22px} .gmore>summary::-webkit-details-marker{display:none}
+.gmore>div{position:absolute;right:0;top:54px;z-index:20;min-width:230px;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.45);display:flex;flex-direction:column;padding:6px}
+.gmore a,.gmore button{font:500 15px var(--body);text-align:left;padding:11px 10px;border:0;background:transparent;color:var(--ink);text-decoration:none;border-radius:7px;cursor:pointer}
+.anall{min-height:48px}
+input[type="search"]{min-height:44px}
+/* Napake */
+.pznav{display:grid;grid-template-columns:1fr 1.4fr;gap:8px}
+.panel.one .puzzle{margin:0}
+/* Napredek */
+.chart{position:relative;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--bg)}
+.chart svg{width:100%;height:100%;display:block} .cline{fill:none;stroke:var(--accent);stroke-width:2;vector-effect:non-scaling-stroke} .carea{fill:var(--accent);opacity:.14}
+.cmax,.cmin{position:absolute;left:6px;font-size:11.5px;color:var(--muted)} .cmax{top:3px} .cmin{bottom:3px}
+.caxis{display:flex;justify-content:space-between;font-size:12.5px;color:var(--muted)} .caxis b{font-size:14px}
+.hbars{display:flex;flex-direction:column;gap:6px} .hb{display:grid;grid-template-columns:92px 1fr 48px;gap:8px;align-items:center;font-size:13.5px}
+.hb div{height:10px;border-radius:5px;background:var(--soft);overflow:hidden} .hb i{display:block;height:100%;background:#8a8782} .hb i.win{background:#6aa33a} .hb i.loss{background:#d05048} .hb b{text-align:right}
+.hb span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.miles{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.miles li{display:grid;grid-template-columns:56px 1fr auto;gap:10px;align-items:center;border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:14.5px}
+.miles li.ok{border-color:var(--ok)} .miles li.ok b,.miles li.ok i{color:var(--ok)} .miles li.cur{border-color:var(--accent);background:var(--soft)} .miles i{font-style:normal;font-size:13px;color:var(--muted)}
+.heat{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px;max-width:420px} .heat>div{display:grid;grid-template-rows:repeat(7,1fr);gap:4px}
+.heat i{aspect-ratio:1;border-radius:3px;background:var(--soft)} .heat i.l1{background:#4f7a30} .heat i.l2{background:#6aa33a} .heat i.l3{background:#9fd66a} .heat i.fut{opacity:.3}
+/* Nastavitve */
+.secret{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center}
+form .msg{min-height:1.4em;font-size:14px}
+/* gladkost */
+::view-transition-old(root),::view-transition-new(root){animation-duration:.14s}
+main{padding-top:14px}
+h1{font-size:24px}
+.top .date{line-height:1.35}
+
+[hidden]{display:none!important}
+.rvwhy{width:100%}
+.ai ul{margin:4px 0 8px;padding-left:20px}

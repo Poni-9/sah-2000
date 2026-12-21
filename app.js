@@ -1,6 +1,9 @@
 import * as P from './plan.js';
 import * as D from './data.js';
 import { coachReport, coachPrompt } from './coach.js';
+import { toast, cache, relDay, fmtTc, lineChart, bars, heat, fmtClock } from './ux.js';
+
+const VERSION = '2026.12.21-4';
 
 const KEY = 'sah2000';
 const $ = s => document.querySelector(s);
@@ -24,28 +27,48 @@ const rating = () => live.profile?.rapid || live.profile?.blitz || +S.manualRati
 const phase = () => P.phaseFor(rating(), S.platform);
 const ctx = () => ({ platform: S.platform, weakThemes: live.weak.map(w => w.key) });
 
+// Ob odprtju se takoj pokažejo zadnji znani podatki, sveži se naložijo v ozadju.
+(() => { const c = cache.get(); if (c && c.user === S.user && c.platform === S.platform) { Object.assign(live, c.live); live.stats = live.games.length ? D.summarize(live.games) : null; live.cached = c.at; } })();
+let refreshing = null;
 async function refresh(quiet) {
-  live.loading = true; live.error = ''; if (!quiet) render();
-  const jobs = [];
-  if (S.user) {
-    const prof = S.platform === 'lichess' ? D.lichessProfile : D.chesscomProfile;
-    const games = S.platform === 'lichess' ? D.lichessGames : D.chesscomGames;
-    jobs.push(prof(S.user).then(p => { live.profile = p; }).catch(() => { live.error = `Ne najdem uporabnika »${S.user}« ali ni povezave. Uporabljam ročno vpisan rating.`; }));
-    jobs.push(games(S.user, 30).then(g => { live.games = g; live.stats = D.summarize(g); }).catch(() => {}));
-  }
-  const li = liName();
-  if (li) jobs.push(D.lichessToday(li).then(t => { live.today = t.today; live.days = t.days; }).catch(() => {}));
-  if (S.liToken) jobs.push(D.lichessPuzzleToday(S.liToken).then(x => { live.pz = x; }).catch(() => {}));
-  if (S.liToken) jobs.push(D.lichessWeakThemes(S.liToken).then(w => { live.weak = w.filter(x => P.THEMES[x.key]); }).catch(() => {}));
-  await Promise.all(jobs);
-  // en zapis ratinga na dan (samo iz profila, ne ročno vpisan): iz tega se računa dejanski tempo
-  if (live.profile && (live.profile.rapid || live.profile.blitz)) { const iso = todayIso(), r = rating(); S.hist = (S.hist || []).filter(x => x.iso !== iso).concat({ iso, r }).slice(-800); save(); }
-  live.loading = false; live.at = Date.now(); if (quiet && busyView()) $('#loading').hidden = true; else render();
-  autoAnalyze();
-  coachAi(true); // novo AI poročilo samo, ko so se številke spremenile
+  if (refreshing) return refreshing;
+  live.loading = true; live.error = ''; setLoading(true); if (!quiet) render();
+  refreshing = (async () => {
+    if (!navigator.onLine) { live.loading = false; setLoading(false); if (!quiet) render(); return; }
+    const jobs = [];
+    if (S.user) {
+      const prof = S.platform === 'lichess' ? D.lichessProfile : D.chesscomProfile;
+      const games = S.platform === 'lichess' ? D.lichessGames : D.chesscomGames;
+      jobs.push(prof(S.user).then(p => { live.profile = p; }).catch(() => { if (!live.profile) live.error = `Ne najdem uporabnika »${S.user}« ali ni povezave. Uporabljam ročno vpisan rating.`; }));
+      jobs.push(games(S.user, 30).then(g => { live.games = g; live.stats = D.summarize(g); }).catch(() => {}));
+    }
+    const li = liName();
+    if (li) jobs.push(D.lichessToday(li).then(t => { live.today = t.today; live.days = t.days; }).catch(() => {}));
+    if (S.liToken) jobs.push(D.lichessPuzzleToday(S.liToken).then(x => { live.pz = x; }).catch(() => {}));
+    if (S.liToken) jobs.push(D.lichessWeakThemes(S.liToken).then(w => { live.weak = w.filter(x => P.THEMES[x.key]); }).catch(() => {}));
+    await Promise.all(jobs);
+    // en zapis ratinga na dan (samo iz profila, ne ročno vpisan): iz tega se računa dejanski tempo
+    if (live.profile && (live.profile.rapid || live.profile.blitz)) { const iso = todayIso(), r = rating(); S.hist = (S.hist || []).filter(x => x.iso !== iso).concat({ iso, r }).slice(-800); save(); }
+    live.loading = false; live.at = Date.now(); live.cached = 0; setLoading(false);
+    cache.set({ user: S.user, platform: S.platform, at: live.at, live: { profile: live.profile, games: live.games.slice(0, 20), today: live.today, days: live.days, pz: live.pz, weak: live.weak } });
+    if (!(quiet && busyView())) render();
+    if (S.autoAn !== false) autoAnalyze();
+    coachAi(true); // novo AI poročilo samo, ko so se številke spremenile
+  })();
+  try { await refreshing; } finally { refreshing = null; }
 }
+const setLoading = on => { const b = $('#loading'); if (b) b.classList.toggle('on', !!on); document.querySelectorAll('#fbRefresh').forEach(x => { x.setAttribute('aria-busy', on ? 'true' : 'false'); }); };
 
 /* ---------- pogledi ---------- */
+let timer = null; // { key, left, end, run }
+const timerKey = (b, i) => `${todayIso()}|${curK()}|${i}|${b.min}`;
+function timerText(key, min) { return timer && timer.key === key ? fmtClock(timer.run ? Math.max(0, (timer.end - Date.now()) / 1000) : timer.left) : fmtClock(min * 60); }
+setInterval(() => {
+  if (!timer || !timer.run) return;
+  const left = (timer.end - Date.now()) / 1000;
+  document.querySelectorAll(`[data-tm="${CSS.escape(timer.key)}"]`).forEach(x => { x.textContent = fmtClock(Math.max(0, left)); });
+  if (left <= 0) { timer.run = false; timer.left = 0; tick('good'); if (navigator.vibrate) navigator.vibrate([120, 80, 120]); toast('Čas za ta blok je potekel.'); document.querySelectorAll('[data-tgo]').forEach(x => { x.textContent = 'Začni'; }); }
+}, 500);
 function blockHtml(b, i) {
   const links = (b.links || []).map((l, j) => `<a class="go${j ? ' second' : ''}" href="${esc(l[0])}" target="_blank" rel="noopener">${esc(l[1])}</a>`).join('');
   let extra = '';
@@ -54,16 +77,23 @@ function blockHtml(b, i) {
     extra = `<p class="note">Iz tvojih zadnjih partij: najslabše ti gre <b>${esc(o.name)}</b> (${o.score} % točk v ${o.n} partijah). Danes poglej najprej to.</p>`;
   }
   if (b.analyzer) extra = `<div id="analyzer"></div>`;
+  const key = timerKey(b, i), on = timer && timer.key === key && timer.run;
+  const more = `${b.spot ? `<p class="spot"><b>Kako opaziš:</b> ${esc(b.spot)}</p>` : ''}${b.task ? `<p class="spot"><b>Naloga za partijo:</b> ${esc(b.task)}</p>` : ''}<p class="how">${esc(b.how)}</p>`;
   return `<li class="block k${b.kind}">
-    <div class="row"><h2>${esc(b.title)}</h2><span class="min">${b.min} min</span></div>
+    <div class="row"><h2>${esc(b.title)}</h2><span class="tm"><b data-tm="${esc(key)}">${timerText(key, b.min)}</b><button type="button" class="mini" data-tgo="${esc(key)}" data-min="${b.min}">${on ? 'Ustavi' : 'Začni'}</button></span></div>
     <p>${esc(b.text)}</p>
-    ${b.spot ? `<p class="spot"><b>Kako opaziš:</b> ${esc(b.spot)}</p>` : ''}
-    ${b.task ? `<p class="spot"><b>Naloga za partijo:</b> ${esc(b.task)}</p>` : ''}
     ${b.note ? `<p class="note">${esc(b.note)}</p>` : ''}
-    <p class="how">${esc(b.how)}</p>${extra}
+    <details class="more" data-fold="blk${i}" ${folds.has('blk' + i) ? 'open' : ''}><summary>Kako to delaš</summary>${more}</details>${extra}
     <div class="actions">${links}</div></li>`;
 }
 
+// Skupni vzorci iz analiziranih partij (za trenerja).
+function gamesInsight() {
+  const an = live.games.filter(g => S.gan?.[g.url]?.moves).map(g => gameInsights(g, S.gan[g.url])); if (!an.length) return null;
+  const avg = k => { const v = an.map(k).filter(n => n != null); return v.length ? Math.round(v.reduce((p, q) => p + q, 0) / v.length) : null; };
+  const ph = [['v otvoritvi', avg(x => x.ph.o)], ['v središčnici', avg(x => x.ph.m)], ['v končnici', avg(x => x.ph.e)]].filter(e => e[1] != null).sort((p, q) => p[1] - q[1]);
+  return { n: an.length, acc: avg(x => x.acc), weak: ph.length > 1 ? ph[0] : null, fast: an.reduce((p, o) => p + o.fast, 0), badTimed: an.reduce((p, o) => p + o.badTimed, 0) };
+}
 function coachFacts() {
   const t = live.today || {}, now = Date.now(), dayMs = 86400000;
   const prev = live.days.filter(d => d.end <= now && d.puzzles >= 5)[0] || null;
@@ -72,7 +102,7 @@ function coachFacts() {
   const games7 = live.games.filter(g => g.when >= now - 7 * dayMs).length + liGames7;
   return { puzzles: t.puzzles || 0, wins: t.wins || 0, pct: t.pct, before: t.before, after: t.after, medianSec: live.pz?.medianSec ?? null, activeMin: live.pz?.activeMin ?? null,
     themes: (live.pz?.themes || []).filter(x => P.THEMES[x.key]).slice(0, 12), avgRating: live.pz?.avgRating ?? null, gamesToday: gToday + (t.games || 0), games7: (S.user || liName()) ? games7 : null,
-    prev: prev ? { puzzles: prev.puzzles, pct: prev.pct } : null, planMin: +S.minutes || 45, done: doneCount(todayIso()) };
+    prev: prev ? { puzzles: prev.puzzles, pct: prev.pct } : null, planMin: +S.minutes || 45, done: doneCount(todayIso()), cap: +S.cap || 25, game: gamesInsight() };
 }
 const md = t => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
 const folds = new Set();
@@ -109,31 +139,69 @@ async function coachAi(auto) {
   catch (err) { const m = $('#coachMsg'); if (m) m.textContent = err.message; }
 }
 
+function goalsHtml() {
+  const t = live.today, cap = +S.cap || 25, pz = t ? t.puzzles : 0, cnt = doneCount(todayIso());
+  const gToday = live.games.filter(g => g.when >= new Date().setHours(0, 0, 0, 0)).length + (t?.games || 0);
+  const g = (label, v, max, txt, over) => `<div class="goal${over ? ' over' : v >= max ? ' done' : ''}"><span>${label}</span><div class="bar"><i style="width:${Math.min(100, Math.round(100 * v / max))}%"></i></div><b>${txt}</b></div>`;
+  return `<section class="goals" aria-label="Dnevni cilji">${g('Lekcija', cnt, 1, cnt ? `${cnt} ✓` : '0 / 1')}${g('Naloge', pz, cap, `${pz} / ${cap}`, pz > cap * 1.6)}${g('Partija', gToday, 1, gToday ? `${gToday} ✓` : '0 / 1')}</section>`;
+}
 function viewToday() {
   const iso = todayIso(), ph = phase(), k = curK(), mins = minutesFor(), day = P.buildDay(iso, ph.id, mins, ctx(), k);
   const cnt = doneCount(iso), due = P.dueMistakes(S.mistakes, iso).length;
   const week = P.weekOverview(iso, ph.id, +S.minutes || 45, ctx());
   const date = new Date(P.parseIso(iso)).toLocaleDateString('sl-SI', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
+  const tomorrow = P.buildDay(new Date(P.parseIso(iso) + 86400000).toISOString().slice(0, 10), ph.id, +S.minutes || 45, ctx());
+  const weekDone = week.filter(d => S.done[d.iso]).length, st = streaks();
+  const weak = day.blocks.find(b => b.note);
+  const focus = live.today ? coachReport(coachFacts()).improve[0] : '';
   return `<header class="top">
-      <div class="date">${esc(date)} · Faza ${ph.id}: ${esc(ph.name)} · rating ${rating()} · danes opravljeno ${cnt}</div>
+      <div class="date">${esc(date)} · Faza ${ph.id}: ${esc(ph.name)} · rating ${rating()}${live.profile ? '' : ' (ročno)'}</div>
       <h1>${esc(day.title)}</h1>
-      <div class="pick" role="group" aria-label="Koliko časa imaš zdaj"><span>Imam</span>${[10, 20, 30, 45, 60, 90].map(m => `<button type="button" data-min="${m}" aria-pressed="${m === mins}">${m}</button>`).join('')}<span>min</span></div>
+      <div class="pick" role="group" aria-label="Koliko časa imaš zdaj">${[10, 20, 30, 45, 60, 90].map(m => `<button type="button" data-min="${m}" aria-pressed="${m === mins}">${m}′</button>`).join('')}</div>
       ${k ? `<p class="auto">Dodatna lekcija št. ${k + 1}. <a href="#danes" id="backMain">Nazaj na glavno lekcijo</a></p>` : ''}
       ${live.error ? `<p class="err">${esc(live.error)}</p>` : ''}
     </header>
-    ${gameCardHtml()}
-    ${due ? `<p class="note" id="dueNote"><a href="#napake">Ponovi ${due} ${due === 1 ? 'svojo napako' : due === 2 ? 'svoji napaki' : due < 5 ? 'svoje napake' : 'svojih napak'}</a> (5 min), preden začneš.</p>` : ''}
-    <ol class="blocks">${day.blocks.map(blockHtml).join('')}</ol>
-    <div class="actions"><button type="button" class="go ok" id="doneNext">Opravljeno, naslednja lekcija</button><button type="button" class="go second" id="skipNext">Druga lekcija</button></div>
-    ${coachHtml()}
-    ${fold('week', 'Ta teden', `<div class="week">${week.map((d, i) => `<div class="${d.iso === iso ? 'today ' : ''}${S.done[d.iso] ? 'full' : ''}"><b>${DAYS[i]}</b><span>${esc(SHORT[d.type])}</span><i>${d.minutes}′</i></div>`).join('')}</div>`)}`;
+    ${goalsHtml()}
+    ${focus ? `<p class="focus"><b>Fokus danes:</b> ${esc(focus)}</p>` : ''}
+    <div class="cols"><div class="colmain">
+      ${gameCardHtml()}
+      ${due ? `<p class="note" id="dueNote"><a href="#napake">Ponovi ${due} ${due === 1 ? 'svojo napako' : due === 2 ? 'svoji napaki' : due < 5 ? 'svoje napake' : 'svojih napak'}</a> (5 min), preden začneš.</p>` : ''}
+      <ol class="blocks">${day.blocks.map(blockHtml).join('')}</ol>
+      <p class="why"><b>Zakaj ta lekcija:</b> ${weak ? 'po tvojih rezultatih na Lichessu ti ta tema gre najslabše.' : esc(ph.goal)} <b>Jutri:</b> ${esc(tomorrow.title)}.</p>
+    </div><div class="colside">
+      ${coachHtml()}
+      ${fold('week', `Ta teden: ${weekDone} od 7 dni · niz ${st.cur} (najdaljši ${st.best})`, `<div class="week">${week.map((d, i) => `<button type="button" data-day="${d.iso}" data-title="${esc(d.title)}" class="${d.iso === iso ? 'today ' : ''}${S.done[d.iso] ? 'full' : ''}"><b>${DAYS[i]}</b><span>${esc(SHORT[d.type])}</span><i>${d.minutes}′</i></button>`).join('')}</div><small>Dotakni se dneva za naslov lekcije.</small>`)}
+    </div></div>
+    <div class="dock"><button type="button" class="go ok" id="doneNext">Opravljeno${cnt ? ` (${cnt})` : ''}</button><button type="button" class="go second" id="skipNext">Druga lekcija</button></div>`;
 }
 
-function streak() {
-  let n = 0, t = P.parseIso(todayIso());
+function streak() { return streaks().cur; }
+function streaks() {
+  let cur = 0, t = P.parseIso(todayIso());
   if (!S.done[todayIso()]) t -= 86400000;
-  for (;;) { const iso = new Date(t).toISOString().slice(0, 10); if (!S.done[iso]) break; n++; t -= 86400000; }
-  return n;
+  for (;;) { const iso = new Date(t).toISOString().slice(0, 10); if (!S.done[iso]) break; cur++; t -= 86400000; }
+  const days = Object.keys(S.done).filter(k => S.done[k]).sort(); let best = 0, run = 0, prev = 0;
+  for (const d of days) { const ts = P.parseIso(d); run = ts - prev === 86400000 ? run + 1 : 1; prev = ts; if (run > best) best = run; }
+  return { cur, best: Math.max(best, cur) };
+}
+
+// ---- Napredek: grafi, mejniki, koledar, rekordi, varnostna kopija ----
+function progressTop() {
+  const hist = (S.hist || []).slice(-120), fmt = iso => iso.slice(8) + '. ' + (+iso.slice(5, 7)) + '.';
+  const pz = live.days.filter(d => d.after != null).slice(0, 30).reverse();
+  const an = live.games.filter(g => S.gan?.[g.url]?.moves).slice(0, 8).reverse();
+  const r = rating(), cc = P.toChessCom(r, S.platform), ph = phase();
+  return `${hist.length >= 2 ? `<section class="panel"><h2>Rating v partijah</h2>${lineChart(hist.map(h => ({ x: fmt(h.iso), y: h.r })))}</section>` : ''}
+    ${pz.length >= 2 ? `<section class="panel"><h2>Rating nalog (Lichess)</h2>${lineChart(pz.map(d => ({ x: new Date(d.start).toLocaleDateString('sl-SI', { day: 'numeric', month: 'numeric', timeZone: 'UTC' }), y: d.after })))}</section>` : ''}
+    ${an.length ? `<section class="panel"><h2>Natančnost po partijah</h2>${bars(an.map(g => { const a = S.gan[g.url], v = g.color === 'w' ? a.accW : a.accB; return { label: esc(g.oppName).slice(0, 12), v: v ?? 0, cls: g.result }; }))}<small>Od starejše proti novejši. Zelena je zmaga, rdeča poraz.</small></section>` : ''}
+    <section class="panel"><h2>Mejniki do 2000</h2><ol class="miles">${P.PHASES.map(p => `<li class="${cc >= p.to ? 'ok' : p.id === ph.id ? 'cur' : ''}"><b>${p.to}</b><span>${esc(p.name)}</span><i>${cc >= p.to ? 'doseženo' : p.id === ph.id ? `še ${p.to - cc} točk` : ''}</i></li>`).join('')}</ol></section>`;
+}
+function progressBottom() {
+  const st = streaks(), bestDay = live.days.filter(d => d.puzzles >= 10).sort((a, b) => b.pct - a.pct)[0];
+  const an = live.games.filter(g => S.gan?.[g.url]?.moves).map(g => ({ g, v: g.color === 'w' ? S.gan[g.url].accW : S.gan[g.url].accB })).sort((a, b) => b.v - a.v)[0];
+  const total = Object.keys(S.done).reduce((a, k) => a + doneCount(k), 0), mastered = S.mistakes.filter(m => (m.lvl || 0) >= 3).length;
+  return `<section class="panel"><h2>Koledar lekcij (10 tednov)</h2>${heat(S.done, todayIso())}<small>Temnejše polje pomeni več lekcij tisti dan.</small></section>
+    <section class="panel"><h2>Rekordi</h2><div class="chips"><span class="chip">Najdaljši niz <b>${st.best} dni</b></span><span class="chip">Vseh lekcij <b>${total}</b></span><span class="chip">Utrjenih napak <b>${mastered}</b></span>${bestDay ? `<span class="chip">Najnatančnejši dan nalog <b>${bestDay.pct} %</b></span>` : ''}${an ? `<span class="chip">Najnatančnejša partija <b>${an.v} %</b> (${esc(an.g.oppName)})</span>` : ''}</div></section>`;
 }
 
 function viewProgress() {
@@ -144,6 +212,7 @@ function viewProgress() {
   return `<header class="top"><h1>Napredek</h1>
       <div class="chips"><span class="chip">Rating <b>${r}</b>${live.profile ? '' : ' (ročno)'}</span><span class="chip">Do cilja še <b>${Math.max(0, P.GOAL - r)}</b></span><span class="chip">Opravljenih lekcij <b>${doneDays}</b></span></div>
     </header>
+    ${progressTop()}
     <section class="panel"><h2>Faza ${ph.id} od 5: ${esc(ph.name)}</h2>
       <div class="bar"><i style="width:${pct}%"></i></div>
       <div class="phases">${P.PHASES.map(p => `<span class="${p.id === ph.id ? 'cur' : p.id < ph.id ? 'past' : ''}">${p.id}. ${esc(p.name)}<small>${p.from || 0}–${p.to}</small></span>`).join('')}</div>
@@ -173,81 +242,150 @@ function viewProgress() {
     ${live.days.length ? `<section class="panel"><h2>Naloge po dnevih</h2>
       <table><thead><tr><th>Dan</th><th>Nalog</th><th>Natančnost</th><th>Rating</th></tr></thead><tbody>${live.days.filter(d => d.puzzles).slice(0, 10).map(d => `<tr><td>${new Date(d.start).toLocaleDateString('sl-SI', { day: 'numeric', month: 'numeric', timeZone: 'UTC' })}</td><td>${d.puzzles}</td><td>${d.pct} %</td><td>${d.after ?? '–'}</td></tr>`).join('')}</tbody></table>
       <small>Rating nalog se prvih nekaj dni hitro premika, ker Lichess šele išče tvojo raven. Primerjaj ga po tednih, ne po dnevih.</small></section>` : ''}
+    ${progressBottom()}
     <section class="panel"><h2>Koliko časa za kakšen rezultat</h2>
       <table><thead><tr><th>Na dan</th><th>Realen doseg (Lichess rapid)</th></tr></thead><tbody>${rows.map(x => `<tr><td>${x[0]} min</td><td>${x[1]}</td></tr>`).join('')}</tbody></table>
       <small>To so ocene, ne meritve. Privzeto je 45 min na dan, pri vsaki lekciji pa lahko izbereš, koliko časa imaš.</small>
     </section>`;
 }
 
+let mz = { idx: 0, all: false, first: 0, seen: 0, order: null, f: 'due' };
+const MZF = [['due', 'Danes na vrsti', m => P.dueMistakes([m], todayIso()).length > 0], ['mate', 'Zamujeni mati', m => !!m.mate], ['miss', 'Zamujene priložnosti', m => m.cls === 'miss'], ['blunder', 'Grobe napake', m => m.cls === 'blunder' || (!m.cls && m.loss >= 20)], ['mistake', 'Napake', m => m.cls === 'mistake'], ['inacc', 'Nenatančnosti', m => m.cls === 'inacc'], ['all', 'Vse (naključno)', () => true]];
+function mistakeList() {
+  const f = MZF.find(x => x[0] === mz.f) || MZF[0];
+  if (!mz.order) { const src = mz.f === 'due' ? P.dueMistakes(S.mistakes, todayIso()) : S.mistakes.filter(f[2]).sort(() => Math.random() - 0.5); mz.order = src.map(m => m.id); }
+  return mz.order.map(id => S.mistakes.find(m => m.id === id)).filter(Boolean);
+}
 function viewMistakes() {
-  const due = P.dueMistakes(S.mistakes, todayIso()), later = S.mistakes.length - due.length, list = due;
-  return `<header class="top"><h1>Moje napake</h1><p>Pozicije iz tvojih partij, kjer si izgubil največ. Danes na vrsti: <b>${due.length}</b>${later ? `, ${later} pride kasneje` : ''}. Pravilno rešena pride spet čez 1, 3, 7, 21 in 60 dni; napačna že jutri.</p></header>
-    ${list.length ? `<ol class="blocks">${list.map(m => `<li class="block kA"><div class="row"><h2>${m.moveNo}. poteza, odigral si ${esc(m.played)}</h2><span class="min">−${m.loss} %</span></div>
-      <div class="puzzle" data-id="${esc(m.id)}"></div></li>`).join('')}</ol>` : `<p class="note">${S.mistakes.length ? 'Za danes si vse ponovil. Naslednje pridejo po razmiku.' : 'Tu še ni ničesar. Napake se dodajo, ko v sobotni lekciji analiziraš partijo.'}</p>`}
-    <section class="panel"><h2>Analiziraj partijo zdaj</h2><div id="analyzer"></div></section>`;
+  const list = mistakeList(), n = list.length, due = P.dueMistakes(S.mistakes, todayIso()).length;
+  const tries = S.mistakes.reduce((a, m) => a + (m.tries || 0), 0), ok = S.mistakes.reduce((a, m) => a + (m.ok || 0), 0), mastered = S.mistakes.filter(m => (m.lvl || 0) >= 3).length;
+  mz.idx = Math.max(0, Math.min(mz.idx, n));
+  const m = list[mz.idx], doneAll = n > 0 && mz.idx >= n;
+  const head = `<header class="top"><h1>Vadba iz tvojih partij</h1>
+    <p>Pozicije iz tvojih partij, kjer bi moral igrati drugače: zamujeni mati, zamujene priložnosti, napake in nenatančnosti. Kjer je varianta daljša, odigraš več potez zapored.</p>
+    <div class="pick filt" role="group" aria-label="Vrsta pozicij">${MZF.map(x => `<button type="button" data-mzf="${x[0]}" aria-pressed="${mz.f === x[0]}">${x[1]} <b>${S.mistakes.filter(x[2]).length}</b></button>`).join('')}</div>
+    <div class="chips"><span class="chip">Vseh pozicij <b>${S.mistakes.length}</b></span><span class="chip">Utrjenih <b>${mastered}</b></span>${tries ? `<span class="chip">Uspešnost <b>${Math.round(100 * ok / tries)} %</b></span>` : ''}</div></header>`;
+  let body;
+  if (!S.mistakes.length) body = `<p class="note">Tu še ni ničesar. Napake se dodajo same, ko aplikacija analizira tvojo partijo (zavihek Partije).</p>`;
+  else if (doneAll) body = `<section class="panel"><h2>Končano</h2><p>${mz.seen ? `V prvo si rešil <b>${mz.first} od ${mz.seen}</b>.` : 'Preskočil si vse, nobene nisi rešil.'} Pravilno rešene pridejo spet čez 1, 3, 7, 21 in 60 dni, napačne že jutri.</p><div class="actions"><button type="button" class="go second" data-mz="all">Vadi vse napake (naključno)</button></div></section>`;
+  else if (!n) body = `<section class="panel"><p>${mz.f === 'due' ? 'Za danes si vse ponovil. Naslednje pridejo po razmiku.' : 'V tej skupini še ni pozicij. Analiziraj več partij v zavihku Partije.'}</p><div class="actions"><button type="button" class="go second" data-mz="all">Vadi vse pozicije (naključno)</button></div></section>`;
+  else body = `<section class="panel one"><div class="row"><h2>Pozicija ${mz.idx + 1} od ${n}</h2><span class="min">${m.opp ? esc(m.opp) + ' · ' : ''}${m.moveNo}. poteza</span></div>
+      <div class="bar"><i style="width:${Math.round(100 * mz.idx / n)}%"></i></div>
+      <div class="puzzle" data-id="${esc(m.id)}"></div>
+      <div class="pznav"><button type="button" class="go second" data-mz="prev" ${mz.idx ? '' : 'disabled'}>Prejšnja</button><button type="button" class="go" data-mz="next">Naslednja</button></div>
+      <div class="actions"><button type="button" class="mini" data-mz="del" data-id="${esc(m.id)}">Izbriši to napako</button></div></section>`;
+  const all = S.mistakes.slice().sort((a, b) => (a.due || '') < (b.due || '') ? -1 : 1);
+  return `${head}${body}
+    ${all.length ? fold('mzall', `Vse napake (${all.length})`, `<table><thead><tr><th>Odigral</th><th>Vrsta</th><th>Stopnja</th><th>Pride</th></tr></thead><tbody>${all.map(x => `<tr><td>${x.moveNo}. ${esc(x.played)}</td><td>${KIND(x)}</td><td>${x.lvl || 0} / 5</td><td>${esc(x.due || 'danes')}</td></tr>`).join('')}</tbody></table>`) : ''}
+    ${fold('mzpgn', 'Analiziraj partijo iz PGN', `<div id="analyzer"></div>`)}`;
 }
 
+const secret = (id, val, ph) => `<div class="secret"><input id="${id}" type="password" value="${esc(val)}" placeholder="${ph}" autocomplete="off" spellcheck="false"><button type="button" class="mini" data-show="${id}">Pokaži</button></div>`;
 function viewSettings() {
   const sel = (v, cur) => v === String(cur) ? 'selected' : '';
   return `<header class="top"><h1>Nastavitve</h1></header>
-    <form class="panel" id="settings" autocomplete="off">
+    <form id="settings" autocomplete="off">
+    <section class="panel"><h2>Račun</h2>
       <label for="platform">Kje igraš partije</label>
       <select id="platform"><option value="chesscom" ${sel('chesscom', S.platform)}>chess.com</option><option value="lichess" ${sel('lichess', S.platform)}>Lichess</option></select>
-      <label for="user">Uporabniško ime tam</label><input id="user" value="${esc(S.user)}" placeholder="npr. blaz05" inputmode="text">
+      <label for="user">Uporabniško ime tam</label><div class="secret"><input id="user" value="${esc(S.user)}" placeholder="npr. blaz05" inputmode="text" autocapitalize="off"><button type="button" class="mini" data-check="user">Preveri</button></div><p class="msg" id="ckUser"></p>
       <label for="manualRating">Rating, če uporabniškega imena ni (rapid)</label><input id="manualRating" type="number" min="100" max="2800" value="${esc(S.manualRating)}">
+      <label for="liUser">Lichess uporabniško ime za naloge</label><input id="liUser" value="${esc(S.liUser)}" placeholder="${esc(CFG.lichessUser || 'neobvezno')}" autocapitalize="off">
+      <label for="liToken">Lichess žeton (tempo in teme nalog)</label>${secret('liToken', S.liToken, 'lip_…')}<div class="actions"><button type="button" class="mini" data-check="li">Preveri žeton</button><a class="mini" href="https://lichess.org/account/oauth/token/create?scopes[]=puzzle:read&description=Sah+2000" target="_blank" rel="noopener">Ustvari žeton</a></div><p class="msg" id="ckLi"></p>
+    </section>
+    <section class="panel"><h2>Trening</h2>
       <label for="minutes">Privzeto minut za lekcijo</label>
       <select id="minutes">${[10, 20, 30, 45, 60, 90].map(m => `<option value="${m}" ${sel(String(m), S.minutes)}>${m} min</option>`).join('')}</select>
-      <label for="liUser">Lichess uporabniško ime za naloge (neobvezno)</label><input id="liUser" value="${esc(S.liUser)}" placeholder="da aplikacija vidi, koliko nalog si rešil">
-      <label for="liToken">Lichess žeton za najšibkejše teme (neobvezno)</label><input id="liToken" value="${esc(S.liToken)}" placeholder="lip_…">
-      <small><a href="https://lichess.org/account/oauth/token/create?scopes[]=puzzle:read&description=Sah+2000" target="_blank" rel="noopener">Ustvari žeton na Lichessu</a> (samo pravica branja nalog). Z njim lekcije taktike izbirajo temo, kjer ti gre najslabše.</small>
-      <label for="gemKey">Gemini API ključ za AI razlage (neobvezno)</label><input id="gemKey" value="${esc(S.gemKey)}" placeholder="AIza…">
-      <label for="gemModel">Gemini model</label><input id="gemModel" value="${esc(S.gemModel)}">
-      <small>Ključi in žetoni ostanejo samo v tem brskalniku. Na vsaki napravi jih vpišeš enkrat.</small>
-      <div class="actions"><button class="go" type="submit">Shrani</button></div>
+      <label for="cap">Največ nalog na dan (trener opozori, ko jih je preveč)</label>
+      <select id="cap">${[15, 20, 25, 30, 40, 50].map(m => `<option value="${m}" ${sel(String(m), +S.cap || 25)}>${m}</option>`).join('')}</select>
+      <label for="depth">Analiza partij</label>
+      <select id="depth"><option value="10" ${sel('10', S.depth || 11)}>hitra</option><option value="11" ${sel('11', S.depth || 11)}>običajna</option><option value="13" ${sel('13', S.depth || 11)}>natančna (počasnejša)</option></select>
+      <label for="autoAn">Novo partijo analiziraj samodejno</label>
+      <select id="autoAn"><option value="1" ${sel('1', S.autoAn === false ? 0 : 1)}>da</option><option value="0" ${sel('0', S.autoAn === false ? 0 : 1)}>ne</option></select>
+    </section>
+    <section class="panel"><h2>AI trener</h2>
+      <label for="gemKey">Gemini API ključ</label>${secret('gemKey', S.gemKey, 'AIza…')}
+      <label for="gemModel">Gemini model</label><input id="gemModel" value="${esc(S.gemModel)}" autocapitalize="off">
+      <div class="actions"><button type="button" class="mini" data-check="gem">Preveri ključ</button><a class="mini" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Ustvari ključ</a></div><p class="msg" id="ckGem"></p>
+      <small>Ključi in žetoni ostanejo samo v tem brskalniku.</small>
+    </section>
+    <section class="panel"><h2>Videz in zvok</h2>
+      <label for="look">Videz</label><select id="look"><option value="dark" ${sel('dark', S.look || 'dark')}>temen</option><option value="light" ${sel('light', S.look || 'dark')}>svetel</option></select>
+      <label for="theme">Šahovnica</label><select id="theme">${THEMES.map(t => `<option value="${t[0]}" ${sel(t[0], S.theme || 'green')}>${t[1]}</option>`).join('')}</select>
+      <label for="sound">Zvok potez</label><select id="sound"><option value="1" ${sel('1', S.sound === false ? 0 : 1)}>vklopljen</option><option value="0" ${sel('0', S.sound === false ? 0 : 1)}>izklopljen</option></select>
+    </section>
+    <div class="dock"><button class="go" type="submit">Shrani nastavitve</button></div>
     </form>
-    <section class="panel"><h2>Dnevno obvestilo</h2>
-      <p>Obvestilo za šah pride iz StudyLocka ob začetku bloka »Šah« v dnevnem planu in odpre to aplikacijo. Spodnji gumb je samo za ročni preizkus obvestil iz te aplikacije.</p>
-      <div class="actions"><button class="go" id="pushOn" type="button">Vklopi obvestila na tej napravi</button></div>
+    <section class="panel"><h2>Obvestila</h2>
+      <p>Obvestilo za šah pride iz StudyLocka ob začetku bloka »Šah« in odpre to aplikacijo. Gumb spodaj je za ročni preizkus obvestil iz te aplikacije.</p>
+      <div class="actions"><button class="go second" id="pushOn" type="button">Vklopi obvestila na tej napravi</button></div>
       <div id="pushOut"></div>
+    </section>
+    <section class="panel"><h2>Podatki in naprave</h2>
+      <p>Nastavitve, napake in analize so shranjene samo na tej napravi. S kodo jih preneseš na drugo.</p>
+      <div class="actions"><button type="button" class="go second" id="bkExport">Kopiraj varnostno kodo</button><button type="button" class="go second" id="bkImportBtn">Uvozi kodo</button></div>
+      <textarea id="bkIn" rows="3" placeholder="Sem prilepi kodo z druge naprave" hidden></textarea>
+      <div class="actions"><button type="button" class="go second" id="bkImport" hidden>Uvozi in zamenjaj podatke</button><button type="button" class="mini" id="wipe">Izbriši vse podatke na tej napravi</button></div>
+      <p class="msg" id="bkMsg"></p>
+    </section>
+    <section class="panel"><h2>Aplikacija</h2>
+      <p>Različica ${VERSION}.${live.at ? ` Podatki osveženi ob ${new Date(live.at).toLocaleTimeString('sl-SI', { hour: '2-digit', minute: '2-digit' })}.` : ''}</p>
+      <div class="actions"><button type="button" class="go second" id="updNow">Preveri posodobitev</button><button type="button" class="go second" id="install" hidden>Namesti na domači zaslon</button></div>
     </section>`;
 }
 
 /* ---------- šahovnica ---------- */
+const KIND = m => (m.mate ? 'Zamujen mat' : m.cls === 'miss' ? 'Zamujena priložnost' : m.cls === 'blunder' ? 'Groba napaka' : m.cls === 'mistake' ? 'Napaka' : m.cls === 'inacc' ? 'Nenatančnost' : 'Napaka');
 async function mountPuzzle(el, m, onSolved) {
   const B = await import('./board.js');
+  // varianta: tvoje poteze so na sodih mestih (0, 2, 4), vmes odgovarja nasprotnik; največ 3 tvoje poteze
+  const steps = B.lineFens(m.fen, m.pv && m.pv.length ? m.pv.slice(0, 5) : [m.best]);
+  const mineN = Math.max(1, Math.ceil(steps.length / 2));
   el.innerHTML = `<div class="cgb"></div>
-    <p class="how">${m.color === 'w' ? 'Beli' : 'Črni'} na potezi. Odigral si <b>${esc(m.played)}</b>. Povleci boljšo potezo.</p>
+    <p class="how"><b>${KIND(m)}.</b> ${m.color === 'w' ? 'Beli' : 'Črni'} na potezi. Odigral si <b>${esc(m.played)}</b>. ${m.mate ? 'Tu je bil forsiran mat: najdi ga.' : mineN > 1 ? `Najdi najboljše nadaljevanje (${mineN} ${mineN === 2 ? 'tvoji potezi' : 'tvoje poteze'}).` : 'Najdi boljšo potezo.'}</p>
     <p class="msg"></p>
-    <div class="actions"><button type="button" class="go second" data-a="show">Pokaži rešitev</button>
-    <a class="go second" target="_blank" rel="noopener" href="https://lichess.org/analysis/standard/${esc(m.fen.replace(/ /g, '_'))}">Odpri v analizi</a>
+    <div class="actions pzact"><button type="button" class="go second" data-a="hint">Namig</button><button type="button" class="go second" data-a="show">Pokaži rešitev</button><button type="button" class="go second" data-a="why">Zakaj?</button>
     ${S.gemKey ? '<button type="button" class="go second" data-a="ai">AI razlaga</button>' : ''}</div><div class="ai"></div>`;
   const cg = B.makeBoard(el.querySelector('.cgb'), { fen: m.fen, orientation: m.color === 'b' ? 'black' : 'white' });
   const say = h => { el.querySelector('.msg').innerHTML = h; };
-  let missed = false, shown = false;
-  const onMove = (orig, dest) => {
-    const uci = B.toUci(m.fen, orig, dest);
-    if (uci.slice(0, 4) === m.bestUci.slice(0, 4)) {
-      shown = true; if (!missed) Object.assign(m, P.mistakeAnswered(m, true, todayIso())); m.seen = Date.now(); save();
-      B.show(cg, cg.getFen(), { last: [orig, dest], shapes: [B.arrow(m.bestUci, 'green'), B.badge(dest, '✓', '#2e9e5b')] });
-      say(`<span class="cls best">Pravilno: <b>${esc(m.best)}</b>.</span> ${missed ? 'Ker ni šlo v prvo, pride spet jutri.' : `Spet pride ${m.due}.`}`);
-      if (onSolved) onSolved();
+  let missed = false, shown = false, k = 0, fen = m.fen, busy = false;
+  const miss = () => { if (!missed) { missed = true; Object.assign(m, P.mistakeAnswered(m, false, todayIso())); save(); } };
+  const solved = (txt) => { shown = true; if (!missed) Object.assign(m, P.mistakeAnswered(m, true, todayIso())); m.seen = Date.now(); save(); say(`<span class="cls best">${txt}</span> ${missed ? 'Ker ni šlo v prvo, pride spet jutri.' : `Spet pride ${m.due}.`}`); tick('good'); if (onSolved) onSolved(!missed); };
+  const onMove = async (orig, dest) => {
+    if (busy || shown) return; busy = true;
+    const uci = B.toUci(fen, orig, dest), exp = steps[k];
+    if (exp && uci.slice(0, 4) === exp.last.join('')) {
+      const last = k + 2 >= steps.length || !steps[k + 1];
+      B.show(cg, exp.fen, { last: exp.last, shapes: [B.badge(dest, '✓', '#2e9e5b')] }); tick(exp.san.includes('x'));
+      if (last) solved(`Pravilno: <b>${esc(steps.filter((x, i) => i % 2 === 0 && i <= k).map(x => x.san).join(', '))}</b>.`);
+      else { say(`<span class="cls best">Pravilno: <b>${esc(exp.san)}</b>.</span> Nasprotnik odgovori, potem si spet ti.`);
+        const rep = steps[k + 1]; await new Promise(r => setTimeout(r, 650));
+        if (!el.isConnected) return; fen = rep.fen; k += 2; B.show(cg, fen, { last: rep.last, move: onMove }); tick(rep.san.includes('x')); say(`Nasprotnik je odigral <b>${esc(rep.san)}</b>. Najdi naslednjo potezo (${k / 2 + 1}. od ${mineN}).`); }
     } else {
-      if (!missed) { missed = true; Object.assign(m, P.mistakeAnswered(m, false, todayIso())); save(); }
-      B.show(cg, cg.getFen(), { last: [orig, dest], shapes: [B.arrow(uci, 'red'), B.badge(dest, '✗', '#c8342b')] });
-      say('<span class="cls blunder">To ni najboljša poteza.</span> Poskusi še enkrat.');
-      setTimeout(() => { if (!shown) B.show(cg, m.fen, { move: onMove }); }, 900);
+      // druga poteza je lahko tudi dobra: preveri z računalnikom
+      say('Preverjam tvojo potezo…');
+      let ok = false, san = ''; try { const A = await import('./analyze.js'), r = await A.tryMove(fen, uci, 11); ok = !BAD.includes(r.cls); san = r.san; if (ok) B.show(cg, r.fen, { last: [orig, dest], shapes: [B.badge(dest, '✓', '#2e9e5b')] }); } catch (e) { ok = false; }
+      if (ok) solved(`Tudi <b>${esc(san)}</b> je dobra poteza${exp ? ` (računalnik bi igral ${esc(exp.san)})` : ''}.`);
+      else { miss(); B.show(cg, cg.getFen(), { last: [orig, dest], shapes: [B.arrow(uci, 'red'), B.badge(dest, '✗', '#c8342b')] }); say('<span class="cls blunder">To ni dobra poteza.</span> Poskusi še enkrat.'); if (navigator.vibrate) navigator.vibrate(30); tick('bad');
+        setTimeout(() => { if (!shown && el.isConnected) B.show(cg, fen, { move: onMove }); }, 900); }
     }
+    busy = false;
   };
   B.show(cg, m.fen, { move: onMove });
   el.addEventListener('click', async e => {
-    const a = e.target.closest('[data-a]')?.dataset.a;
-    if (a === 'show') {
-      shown = true; if (!missed) { missed = true; Object.assign(m, P.mistakeAnswered(m, false, todayIso())); save(); }
-      B.show(cg, m.fen, { shapes: [B.arrow(m.bestUci, 'green')] });
-      say(`Najboljša poteza: <b>${esc(m.best)}</b> (zelena puščica). Zapiši si v eni povedi, zakaj je nisi videl. Pozicija pride spet jutri.`);
-    } else if (a === 'ai') {
+    const a = e.target.closest('[data-a]')?.dataset.a, exp = steps[k];
+    if (a === 'hint' && !shown && exp) { miss(); B.show(cg, fen, { shapes: [B.badge(exp.last[0], '?', '#3b82f6')], move: onMove }); say('Namig: premakni označeno figuro. Ker si rabil namig, pride pozicija spet jutri.'); }
+    else if (a === 'show' && exp) {
+      shown = true; miss();
+      const rest = steps.slice(k).map(x => x.san).join(' ');
+      B.show(cg, fen, { shapes: [B.arrow(exp.last.join(''), 'green')] });
+      say(`Rešitev: <b>${esc(rest)}</b> (zelena puščica je prva poteza). Pozicija pride spet jutri.`);
+    } else if (a === 'why') { const X = await import('./explain.js'), out = el.querySelector('.ai'); const good = X.whyBest(m.fen, m.bestUci, m.pv), bad = X.whyBad(m.fen, (() => { try { const c = new B.ChessLib(m.fen), mv = c.move(m.played); return mv.from + mv.to + (mv.promotion || ''); } catch (err) { return ''; } })());
+      if (!shown) miss();
+      out.innerHTML = `<b>Zakaj je ${esc(m.best)} najboljša</b><ul>${good.map(x => `<li>${esc(x)}</li>`).join('')}</ul>${bad.length ? `<b>Kaj je narobe z ${esc(m.played)}</b><ul>${bad.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}`; }
+    else if (a === 'ai') {
       const out = el.querySelector('.ai'); out.textContent = 'AI razmišlja…';
-      try { out.innerHTML = md(await D.askGemini(S.gemKey, S.gemModel, `Si šahovski trener. Odgovori v slovenščini, največ 5 kratkih stavkov, brez uvoda in brez markdowna. Pozicija (FEN): ${m.fen}. Igralec z ratingom ${rating()} je odigral ${m.played}. Stockfish pravi, da je najboljša ${m.best} (varianta v UCI: ${m.line}). Razloži idejo najboljše poteze in kateri vzorec naj si igralec zapomni. Ne izmišljuj si drugih variant, drži se podane.`)); }
+      try { out.innerHTML = md(await D.askGemini(S.gemKey, S.gemModel, `Si šahovski trener. Odgovori v slovenščini, največ 5 kratkih stavkov, brez uvoda in brez markdowna. Pozicija (FEN): ${m.fen}. Igralec z ratingom ${rating()} je odigral ${m.played}. Stockfish pravi, da je najboljša ${m.best}${m.pv ? ' z nadaljevanjem ' + m.pv.join(' ') : ''}. Razloži idejo najboljše poteze in kateri vzorec naj si igralec zapomni. Ne izmišljuj si drugih variant, drži se podane.`)); }
       catch (err) { out.textContent = err.message; }
     }
   });
@@ -275,10 +413,12 @@ async function analyzeGame(g) {
     document.querySelectorAll(`[data-gabar="${CSS.escape(g.url)}"] i`).forEach(b => { b.style.width = (st.pct || 0) + '%'; }); };
   try {
     const A = await import('./analyze.js');
-    const rv = await A.reviewGame(g.pgn, g.color, { onProgress: (i, n, f) => (f === 'prvi pregled' ? say(`Računalnik analizira potezo ${i} od ${n}…`, Math.round(88 * i / n)) : say(`Globlje preverjam tvoje ključne poteze (${i} od ${n})…`, 88 + Math.round(12 * i / n))) });
+    const rv = await A.reviewGame(g.pgn, g.color, { depth: +S.depth || 11, onProgress: (i, n, f) => (f === 'prvi pregled' ? say(`Računalnik analizira potezo ${i} od ${n}…`, Math.round(88 * i / n)) : say(`Globlje preverjam tvoje ključne poteze (${i} od ${n})…`, 88 + Math.round(12 * i / n))) });
     const found = rv.found;
-    for (const f of found) { f.id = `${f.fen}|${f.played}`; if (!S.mistakes.some(x => x.id === f.id)) S.mistakes.push({ ...f, added: Date.now() }); }
-    S.mistakes = S.mistakes.slice(-60);
+    // v vadbo gredo vse tvoje slabe poteze te partije (grobe napake, napake, zamujene priložnosti, zamujeni mati, večje nenatančnosti), z variantami
+    for (const f of (rv.all && rv.all.length ? rv.all : found)) { f.id = `${f.fen}|${f.played}`; const old = S.mistakes.find(x => x.id === f.id); if (old) Object.assign(old, { cls: f.cls, pv: f.pv, mate: f.mate, gurl: g.url, opp: g.oppName }); else S.mistakes.push({ ...f, gurl: g.url, opp: g.oppName, added: Date.now() }); }
+    for (const f of found) f.id = `${f.fen}|${f.played}`;
+    S.mistakes = S.mistakes.slice(-160);
     S.gan = S.gan || {}; S.gan[g.url] = { found, moves: rv.moves, accW: rv.accW, accB: rv.accB, at: Date.now() };
     const keys = Object.keys(S.gan).sort((a, b) => S.gan[b].at - S.gan[a].at); for (const k of keys.slice(10)) delete S.gan[k];
     S.lastAnalyzed = g.url; save(); anState[g.url] = { status: 'done', msg: '' };
@@ -296,24 +436,42 @@ function gameCardHtml() {
   return `<a class="gamecard ${g.result}" href="#partije"><b>${resName(g)} proti ${esc(g.oppName)}</b>${a ? `<span>${esc(gameSummary(g, a.found))}</span>` : `<span data-ga="${esc(g.url)}">${esc(st?.msg || 'Analiziram…')}</span><div class="bar" data-gabar="${esc(g.url)}"><i style="width:${st?.pct || 0}%"></i></div>`}<i>${a ? 'Odpri pregled partije ›' : 'Analiza teče …'}</i></a>`;
 }
 const PGN_FOLD = () => fold('pgn', 'Partije ni na seznamu? Prilepi PGN', `<p class="how">Partije proti računalniku ali z drugega računa: na chess.com odpri partijo, Share → PGN → Copy, in prilepi sem.</p><div id="analyzer"></div>`);
+let gf = { res: 'all', more: false };
+function ratingDelta(g) { const older = live.games.slice(live.games.indexOf(g) + 1).find(x => x.timeClass === g.timeClass && x.myRating); return older && g.myRating ? g.myRating - older.myRating : null; }
 function viewGames() {
   if (!S.user) return `<header class="top"><h1>Partije</h1><p>Vpiši, kje igraš, in aplikacija bo vsako odigrano partijo sama prebrala in analizirala.</p></header>
     <form class="panel" id="quickUser" autocomplete="off"><label for="quPlatform">Kje igraš</label><select id="quPlatform"><option value="chesscom">chess.com</option><option value="lichess">Lichess</option></select>
-    <label for="quUser">Uporabniško ime tam</label><input id="quUser" placeholder="točno tako, kot je v profilu">
+    <label for="quUser">Uporabniško ime tam</label><input id="quUser" placeholder="točno tako, kot je v profilu" autocapitalize="off">
     <div class="actions"><button class="go" type="submit">Shrani in preberi partije</button></div></form>`;
-  const games = live.games.filter(g => g.pgn).slice(0, 10);
-  if (!games.length) return `<header class="top"><h1>Partije</h1><p>${live.loading ? 'Berem partije…' : `Za uporabnika »${esc(S.user)}« ni najdenih partij v zadnjih dveh mesecih. Partije proti računalniku (botom) chess.com ne objavi, zato jih prilepi spodaj.`}</p></header><div class="actions"><button type="button" class="go second" id="fbRefresh">Osveži</button></div>${PGN_FOLD()}`;
-  return `<header class="top"><div class="row"><h1>Partije</h1><button type="button" class="mini" id="fbRefresh">Osveži</button></div><p>Zadnjih ${games.length}. Zadnjo analiziram sam, ostale na dotik.</p>${games.some(x => !S.gan?.[x.url]?.moves) ? `<div class="actions"><button type="button" class="go second" id="anAll" ${allQueue ? 'disabled' : ''}>${allQueue ? 'Analiziram vse …' : 'Analiziraj vse neanalizirane'}</button></div>` : ''}</header>
-    <ol class="blocks one">${games.map(g => {
-      const a = S.gan?.[g.url], st = anState[g.url], open = openGame === g.url;
-      const d = new Date(g.when).toLocaleDateString('sl-SI', { day: 'numeric', month: 'numeric' });
-      return `<li class="block game ${g.result}"><div class="row"><h2>${resName(g)} proti ${esc(g.oppName)}${g.oppRating ? ' (' + g.oppRating + ')' : ''}</h2><span class="min">${a?.moves ? `<b class="accb">${g.color === 'w' ? a.accW : a.accB} %</b> ` : ''}${d}</span></div>
-        <p class="how">${esc(g.opening)} · ${g.color === 'w' ? 'beli' : 'črni'} · ${esc(g.timeClass || '')}${howName(g) ? ' · ' + howName(g) : ''}</p>
-        ${a ? `<p><b>Kaj je bilo narobe:</b> ${esc(gameSummary(g, a.found))}</p>` : st?.status === 'run' ? `<p class="msg" data-ga="${esc(g.url)}">${esc(st.msg)}</p><div class="bar" data-gabar="${esc(g.url)}"><i style="width:${st.pct || 0}%"></i></div>` : `<p class="msg">${esc(st?.msg || '')}</p>`}
-        <div class="actions">${a?.moves ? `<button type="button" class="go" data-open="${esc(g.url)}">${open ? 'Zapri pregled' : 'Pregled partije'}</button>` : `<button type="button" class="go" data-an="${esc(g.url)}" ${st?.status === 'run' ? 'disabled' : ''}>${st?.status === 'run' ? 'Analiza teče …' : a ? 'Analiziraj znova (cel pregled)' : 'Analiziraj'}</button>`}
-          ${a && S.gemKey ? `<button type="button" class="go second" data-ai="${esc(g.url)}">AI povzetek partije</button>` : ''}<a class="go second" href="${esc(g.url)}" target="_blank" rel="noopener">Odpri partijo</a></div>
+  const all = live.games.filter(g => g.pgn);
+  if (!all.length) return `<header class="top"><h1>Partije</h1><p>${live.loading ? 'Berem partije…' : `Za uporabnika »${esc(S.user)}« ni najdenih partij v zadnjih dveh mesecih. Partije proti računalniku (botom) chess.com ne objavi, zato jih prilepi spodaj.`}</p></header><div class="actions"><button type="button" class="go second" id="fbRefresh">Osveži</button></div>${PGN_FOLD()}`;
+  const isAn = g => !!S.gan?.[g.url]?.moves;
+  const flt = g => gf.res === 'all' || (gf.res === 'todo' ? !isAn(g) : g.result === gf.res);
+  const shown = all.filter(flt), games = shown.slice(0, gf.more ? 30 : 10);
+  const w = shown.filter(g => g.result === 'win').length, l = shown.filter(g => g.result === 'loss').length, accs = shown.filter(isAn).map(g => (g.color === 'w' ? S.gan[g.url].accW : S.gan[g.url].accB)).filter(v => v != null);
+  const chip = (k, t, c) => `<button type="button" data-gf="${k}" aria-pressed="${gf.res === k}">${t} <b>${c}</b></button>`;
+  const todo = all.filter(g => !isAn(g)).length;
+  let lastDay = '';
+  return `<header class="top"><div class="row"><h1>Partije</h1><button type="button" class="mini" id="fbRefresh">Osveži</button></div>
+      <div class="pick filt" role="group" aria-label="Filter partij">${chip('all', 'Vse', all.length)}${chip('win', 'Zmage', all.filter(g => g.result === 'win').length)}${chip('loss', 'Porazi', all.filter(g => g.result === 'loss').length)}${chip('draw', 'Remiji', all.filter(g => g.result === 'draw').length)}${chip('todo', 'Neanalizirane', todo)}</div>
+      <input id="gq" type="search" placeholder="Išči nasprotnika ali otvoritev" aria-label="Išči partije" autocapitalize="off">
+      <p class="statline"><b>${w}</b> zmag · <b>${l}</b> porazov · <b>${shown.length - w - l}</b> remijev${accs.length ? ` · povprečna natančnost <b>${Math.round(accs.reduce((a, b) => a + b, 0) / accs.length)} %</b>` : ''}</p>
+      <div class="actions anall">${todo ? `<button type="button" class="go second" id="anAll">${allQueue ? `Analiziram ${allQueue.done + 1} od ${allQueue.total} · Prekliči` : `Analiziraj vse neanalizirane (${Math.min(todo, 8)})`}</button>` : ''}</div></header>
+    <ol class="blocks one glist">${games.map(g => {
+      const a = S.gan?.[g.url], st = anState[g.url], open = openGame === g.url, day = relDay(g.when), dh = day !== lastDay ? `<li class="dayh">${day}</li>` : ''; lastDay = day;
+      const acc = a?.moves ? (g.color === 'w' ? a.accW : a.accB) : null, dl = ratingDelta(g), tc = fmtTc(/\[TimeControl "([^"]+)"\]/.exec(g.pgn)?.[1], g.timeClass);
+      const oppUrl = S.platform === 'lichess' ? `https://lichess.org/@/${encodeURIComponent(g.oppName)}` : `https://www.chess.com/member/${encodeURIComponent(g.oppName)}`;
+      return `${dh}<li class="block game ${g.result}" data-search="${esc((g.oppName + ' ' + g.opening).toLowerCase())}">
+        <div class="grow"><span class="rb ${g.result}" title="${resName(g)}">${g.result === 'win' ? '+' : g.result === 'loss' ? '−' : '='}</span>
+          <div class="gmain"><b>${esc(g.oppName)}${g.oppRating ? ` <small>(${g.oppRating})</small>` : ''}</b><span>${esc(g.opening)}</span><span>${g.color === 'w' ? 'beli' : 'črni'} · ${esc(tc)}${howName(g) ? ' · ' + howName(g) : ''}${g.myRating ? ` · ${g.myRating}${dl ? ` <em class="${dl > 0 ? 'up' : 'down'}">${dl > 0 ? '+' : ''}${dl}</em>` : ''}` : ''}</span></div>
+          <span class="gacc">${acc != null ? `<b class="accb">${acc} %</b>` : ''}</span></div>
+        ${a ? `<p class="gsum">${esc(gameSummary(g, a.found))}</p>` : st?.status === 'run' ? `<p class="msg" data-ga="${esc(g.url)}">${esc(st.msg)}</p><div class="bar" data-gabar="${esc(g.url)}"><i style="width:${st.pct || 0}%"></i></div>` : st?.msg ? `<p class="msg">${esc(st.msg)}</p>` : ''}
+        <div class="gbtn">${a?.moves ? `<button type="button" class="go" data-open="${esc(g.url)}">${open ? 'Zapri pregled' : 'Pregled partije'}</button>` : `<button type="button" class="go" data-an="${esc(g.url)}" ${st?.status === 'run' ? 'disabled' : ''}>${st?.status === 'run' ? 'Analiza teče …' : a ? 'Analiziraj znova' : 'Analiziraj'}</button>`}
+          <details class="gmore"><summary aria-label="Več možnosti">⋯</summary><div><a href="${esc(g.url)}" target="_blank" rel="noopener">Odpri partijo na ${S.platform === 'lichess' ? 'Lichessu' : 'chess.com'}</a><a href="${oppUrl}" target="_blank" rel="noopener">Profil nasprotnika</a>${a ? `<button type="button" data-copy="${esc(g.url)}">Kopiraj povzetek</button>` : ''}${a?.moves ? `<button type="button" data-an="${esc(g.url)}">Analiziraj znova</button>` : ''}${a && S.gemKey ? `<button type="button" data-ai="${esc(g.url)}">AI povzetek partije</button>` : ''}</div></details></div>
         <div class="ai" data-aiout="${esc(g.url)}">${a?.ai ? md(a.ai) : ''}</div>
-        ${open && a ? `<div class="gp" data-gp="${esc(g.url)}"></div>` : ''}</li>`; }).join('')}</ol>${PGN_FOLD()}`;
+        ${open && a ? `<div class="gp" data-gp="${esc(g.url)}"></div>` : ''}</li>`; }).join('')}</ol>
+    ${shown.length > games.length ? `<div class="actions"><button type="button" class="go second" id="gMore">Pokaži več (${shown.length - games.length})</button></div>` : ''}
+    ${!shown.length ? '<p class="note">Za ta filter ni partij.</p>' : ''}${PGN_FOLD()}`;
 }
 const CLS_ORDER = ['brill', 'best', 'great', 'good', 'book', 'inacc', 'mistake', 'miss', 'blunder'];
 const CLS_NAME = { brill: 'Sijajna', book: 'Otvoritev', best: 'Najboljša', great: 'Odlična', good: 'Dobra', inacc: 'Nenatančnost', mistake: 'Napaka', miss: 'Zamujena priložnost', blunder: 'Groba napaka' };
@@ -390,7 +548,8 @@ async function mountReview(el, g, a) {
     ${strip('top')}
     <div class="bwrap"><div class="evalv" title="Kdo stoji bolje (belo = beli)"><i></i><span></span></div><div class="cgb"></div></div>
     ${strip('bot')}
-    <div class="coachb"><span class="cico" aria-hidden="true">♞</span><p class="rvtext"></p></div>
+    <div class="coachb"><span class="cico" aria-hidden="true">♞</span><p class="rvtext"></p>
+    <button type="button" class="go second rvwhy" data-r="why" hidden>Zakaj je to najboljša poteza?</button></div>
     <div class="actions rvact"></div><div class="ai"></div>
     <div class="rvnav"><button type="button" data-r="first" aria-label="Na začetek">⏮</button><button type="button" data-r="prev" aria-label="Poteza nazaj">◀</button><button type="button" data-r="next" aria-label="Poteza naprej">▶</button><button type="button" data-r="last" aria-label="Na konec">⏭</button><button type="button" data-r="auto" aria-label="Predvajaj partijo">⏵⏵</button><button type="button" class="wide" data-r="err">Naslednja napaka</button></div>
     <svg class="graph" viewBox="0 0 ${N} 100" preserveAspectRatio="none" role="img" aria-label="Graf ocene skozi partijo"><rect width="${N}" height="100" class="gbg"/><polygon class="garea" points="0,50 ${pts} ${N},100 0,100"/><line x1="0" x2="${N}" y1="50" y2="50" class="gmid"/>${errIdx.map(k => `<line x1="${k + 1}" x2="${k + 1}" y1="0" y2="100" class="gerr ${M[k].cls}"/>`).join('')}<line class="gcur" x1="0" x2="0" y1="0" y2="100"/></svg>
@@ -398,7 +557,7 @@ async function mountReview(el, g, a) {
     <details class="rvmore"><summary>Statistika potez, čas in nastavitve</summary>
       <table><thead><tr><th>Poteze</th><th>Ti</th><th>Nasprotnik</th></tr></thead><tbody>${rows}</tbody></table>
       <p class="how">${esc(timeTxt)}</p>
-      <div class="actions"><button type="button" class="go second" data-r="flip">Obrni šahovnico</button><button type="button" class="go second" data-r="theme">Plošča: ${themeName()}</button><button type="button" class="go second" data-r="sound">Zvok: ${S.sound === false ? 'izklopljen' : 'vklopljen'}</button><button type="button" class="go second" data-r="autoreply">Računalnik odgovarja sam: ${S.autoReply ? 'da' : 'ne'}</button><button type="button" class="go second" data-r="copyfen">Kopiraj pozicijo (FEN)</button><button type="button" class="go second" data-r="copypgn">Kopiraj partijo (PGN)</button></div>
+      <div class="actions"><button type="button" class="go second" data-r="flip">Obrni šahovnico</button><button type="button" class="go second" data-r="theme">Plošča: ${themeName()}</button><button type="button" class="go second" data-r="sound">Zvok: ${S.sound === false ? 'izklopljen' : 'vklopljen'}</button><button type="button" class="go second" data-r="autoreply">Nasprotnik odgovarja sam: ${S.autoReply !== false ? 'da' : 'ne'}</button><button type="button" class="go second" data-r="replylevel">Moč odgovora: ${S.replyLevel === 'best' ? 'najboljše poteze' : 'raven nasprotnika' + (g.oppRating ? ' (' + g.oppRating + ')' : '')}</button><button type="button" class="go second" data-r="copyfen">Kopiraj pozicijo (FEN)</button><button type="button" class="go second" data-r="copypgn">Kopiraj partijo (PGN)</button></div>
       <p class="how">Tipke: ← → poteza, Home/End začetek in konec, preslednica predvajanje.</p></details>`;
   const cg = B.makeBoard(el.querySelector('.cgb'), { fen: M[0].fb, orientation: g.color === 'b' ? 'black' : 'white' });
   const $t = el.querySelector('.rvtext'), $a = el.querySelector('.rvact'), $ai = el.querySelector('.ai'), $cur = el.querySelector('.gcur'), $ico = el.querySelector('.cico'), $ev = el.querySelector('.evalv');
@@ -420,14 +579,18 @@ async function mountReview(el, g, a) {
   const coach = k => { const mk = CLS_MARK[k]; $ico.textContent = mk ? mk[0] : '♞'; $ico.style.background = mk ? mk[1] : ''; };
   const markCur = k => { el.querySelectorAll('.mv.cur').forEach(x => x.classList.remove('cur')); $cur.setAttribute('x1', k + 1); $cur.setAttribute('x2', k + 1);
     const cur = el.querySelector(`.mv[data-k="${k}"]`); if (cur) { cur.classList.add('cur'); const box = el.querySelector('.moves'); box.scrollTop = Math.max(0, cur.offsetTop - box.offsetTop - 60); } };
+  // razlaga najboljše poteze (brez AI): gumb je viden, kadar je za trenutno pozicijo znana najboljša poteza
+  let whyCtx = null;
+  const setWhy = x => { whyCtx = x && x.best ? x : null; const b = el.querySelector('.rvwhy'); if (b) { b.hidden = !whyCtx; if (whyCtx) b.textContent = `Zakaj je ${whyCtx.bestSan || 'ta poteza'} najboljša?`; } };
   const brushOf = c => (BAD.includes(c) ? (c === 'inacc' ? 'yellow' : 'red') : 'green');
   const sound = san => tick(/[+#]/.test(san) ? 'check' : san.includes('x'));
   const stopAuto = () => { if (auto) { clearInterval(auto); auto = null; el.querySelector('[data-r="auto"]').textContent = '⏵⏵'; } if (lineTimer) { clearTimeout(lineTimer); lineTimer = null; } };
   const retryBtn = () => (errIdx.length ? `<button type="button" class="go second" data-r="retry">Reši vse svoje napake (${errIdx.length})</button>` : '');
   const draw = (silent) => {
-    mode = 'game'; rvPos[g.url] = i; $ai.textContent = ''; markCur(i);
+    mode = 'game'; rvPos[g.url] = i; $ai.textContent = ''; markCur(i); setWhy(null);
     if (i < 0) { show(M[0].fb, { move: (o, d) => explore(M[0].fb, o, d) }); bar(null); strips(M[0].fb, -1); coach(); $t.innerHTML = 'Začetna pozicija. Pritisni ▶ ali puščico desno.'; $a.innerHTML = retryBtn(); return; }
     const m = M[i], me = m.c === g.color, bad = BAD.includes(m.cls), mark = CLS_MARK[m.cls];
+    setWhy(m.bu && m.cls !== 'book' ? { fen: m.fb, best: m.bu, bestSan: m.best, pv: m.pv, played: m.uci, playedSan: m.san } : null);
     const shapes = [];
     if (mark) shapes.push(B.badge(m.uci.slice(2, 4), mark[0], mark[1]));
     if (bad && m.bu) shapes.push(B.arrow(m.bu, 'green'));
@@ -451,7 +614,7 @@ async function mountReview(el, g, a) {
   // Napaka kot naloga: pozicija pred tvojo potezo, klikneš boljšo potezo in računalnik jo takoj oceni.
   const startTry = () => {
     stopAuto();
-    const m = M[Math.max(0, i)]; mode = 'try'; $ai.textContent = ''; rvPos[g.url] = i; markCur(i);
+    const m = M[Math.max(0, i)]; mode = 'try'; $ai.textContent = ''; rvPos[g.url] = i; markCur(i); setWhy(null);
     bar(M[i - 1] || null); strips(m.fb, i - 1); coach(m.c === g.color && BAD.includes(m.cls) ? m.cls : undefined);
     $t.innerHTML = `${retryBar()}<b>${m.n}. poteza, na potezi je ${m.c === 'w' ? 'beli' : 'črni'}.</b> ${m.c === g.color ? 'Tu si' : 'Nasprotnik je tu'} odigral <b>${esc(m.san)}</b>${BAD.includes(m.cls) ? ` (<span class="cls ${m.cls}">${CLS_NAME[m.cls].toLowerCase()}</span>)` : ''}. Najdi boljšo potezo: klikni figuro in nato polje.`;
     $a.innerHTML = tryBtns(false);
@@ -469,6 +632,7 @@ async function mountReview(el, g, a) {
         tick(good ? 'good' : 'bad'); coach(r.cls);
         if (!good && navigator.vibrate) navigator.vibrate(30);
         if (retry && good) retry.fixed.add(i);
+        { const bu = r.bestUci || m.bu; setWhy({ fen: m.fb, best: bu, bestSan: r.best || m.best, pv: bu === m.bu ? m.pv : null, played: uci, playedSan: r.san }); }
         $t.innerHTML = `${retryBar()}Tvoja poteza <b>${esc(r.san)}</b>: <span class="cls ${r.cls}">${CLS_NAME[r.cls]}</span>.` + (!good ? ` Stane ${r.loss} % možnosti za zmago.${retry ? '' : ` Najboljše je <b>${esc(r.best)}</b> (zelena puščica).`}` : r.cls === 'best' ? ' To je najboljša poteza.' : ` Skoraj tako dobra kot najboljša (${esc(r.best)}).`) + (uci.slice(0, 4) === m.uci.slice(0, 4) ? ' To si tudi odigral.' : '');
         $a.innerHTML = good ? tryBtns(true) : `<button type="button" class="go" data-r="try">Poskusi znova</button>${retry ? retryNextBtn() : ''}<button type="button" class="go second" data-r="back">Nazaj na partijo</button>`;
       } catch (err) { $t.textContent = 'Preverjanje ni uspelo: ' + err.message; }
@@ -485,9 +649,12 @@ async function mountReview(el, g, a) {
     try {
       const A = await import('./analyze.js'), r = await A.tryMove(fen, uci, 11);
       const good = !BAD.includes(r.cls), mark = CLS_MARK[r.cls], last = [uci.slice(0, 2), uci.slice(2, 4)];
+      setWhy(isReply ? null : { fen, best: r.bestUci, bestSan: r.best, played: uci, playedSan: r.san });
       const shapes = isReply ? [] : [B.arrow(uci, brushOf(r.cls))];
       if (mark && !isReply) shapes.push(B.badge(last[1], mark[0], mark[1]));
-      const autoReply = S.autoReply && !isReply && r.reply && !r.over;
+      // samodejni odgovor samo po tvoji potezi (če premakneš nasprotnikovo figuro, ostaneš na potezi ti); privzeto na ravni nasprotnika
+      const movedMine = (fen.split(' ')[1] === 'b' ? 'b' : 'w') === g.color;
+      const autoReply = S.autoReply !== false && !isReply && movedMine && r.reply && !r.over;
       if (r.reply && !isReply && !autoReply) shapes.push(B.arrow(r.reply.uci, 'blue'));
       vr.line.push(r.san); vr.stack.push({ fen: r.fen, last, reply: isReply ? null : r.reply });
       show(r.fen, { last, shapes, tint: mark && !isReply ? r.cls : undefined, move: r.over ? undefined : (o, d) => explore(r.fen, o, d) });
@@ -497,7 +664,10 @@ async function mountReview(el, g, a) {
       $t.innerHTML = `<b>Kaj če:</b> ${esc(vr.line.join(' '))}<br>` + (isReply ? `Računalnik je odgovoril <b>${esc(r.san)}</b>, ocena ${ev}.${r.over ? '' : ' Ti si na potezi.'}`
         : `<b>${esc(r.san)}</b>: <span class="cls ${r.cls}">${CLS_NAME[r.cls]}</span>, ocena ${ev}.` + (!good ? ` Stane ${r.loss} % možnosti. Boljše: <b>${esc(r.best)}</b>.` : '') + (autoReply ? '' : r.reply ? ` Najboljši odgovor: <b>${esc(r.reply.san)}</b> (modra puščica).` : r.mate ? ' Mat.' : ''));
       $a.innerHTML = `${r.reply && !isReply && !autoReply ? '<button type="button" class="go" data-r="vreply">Odigraj odgovor</button>' : ''}<button type="button" class="go second" data-r="vback">Korak nazaj</button><button type="button" class="go second" data-r="back">Nazaj na partijo</button>`;
-      if (autoReply) { busy = false; lineTimer = setTimeout(() => { if (mode === 'var' && el.isConnected) explore(r.fen, r.reply.uci.slice(0, 2), r.reply.uci.slice(2, 4), true); }, 650); return; }
+      if (autoReply) { busy = false; lineTimer = setTimeout(async () => {
+        if (mode !== 'var' || !el.isConnected) return;
+        let u = r.reply.uci; if (S.replyLevel !== 'best') { try { u = (await A.levelMove(r.fen, g.oppRating)) || u; } catch (e) { /* ostane najboljša */ } }
+        if (mode === 'var' && el.isConnected) explore(r.fen, u.slice(0, 2), u.slice(2, 4), true); }, 500); return; }
     } catch (err) { $t.textContent = 'Preverjanje ni uspelo: ' + err.message; }
     busy = false;
   };
@@ -538,7 +708,12 @@ async function mountReview(el, g, a) {
     else if (r === 'flip') { cg.toggleOrientation(); if (mode === 'game') draw(true); else { bar(M[i] || null); strips(curFen, i); } }
     else if (r === 'theme') { const at = THEMES.findIndex(t => t[0] === document.body.dataset.board); S.theme = THEMES[(at + 1) % THEMES.length][0]; save(); applyTheme(); btn.textContent = `Plošča: ${themeName()}`; }
     else if (r === 'sound') { S.sound = S.sound === false; save(); btn.textContent = `Zvok: ${S.sound === false ? 'izklopljen' : 'vklopljen'}`; tick(false); }
-    else if (r === 'autoreply') { S.autoReply = !S.autoReply; save(); btn.textContent = `Računalnik odgovarja sam: ${S.autoReply ? 'da' : 'ne'}`; }
+    else if (r === 'why') { if (!whyCtx) return; const X = await import('./explain.js'), w = whyCtx, same = w.played && w.played.slice(0, 4) === w.best.slice(0, 4);
+      const good = X.whyBest(w.fen, w.best, w.pv), bad = same ? [] : X.whyBad(w.fen, w.played);
+      $ai.innerHTML = `<b>Zakaj je ${esc(w.bestSan || 'ta poteza')} najboljša</b><ul>${good.map(x => `<li>${esc(x)}</li>`).join('')}</ul>${bad.length ? `<b>Kaj je narobe z ${esc(w.playedSan || 'odigrano potezo')}</b><ul>${bad.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}${S.gemKey ? '' : '<small>Razlaga je izpeljana iz pozicije in računalnikove variante. Z Gemini ključem dobiš še razlago v prostem besedilu.</small>'}`;
+      $ai.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+    else if (r === 'autoreply') { S.autoReply = S.autoReply === false; save(); btn.textContent = `Nasprotnik odgovarja sam: ${S.autoReply !== false ? 'da' : 'ne'}`; }
+    else if (r === 'replylevel') { S.replyLevel = S.replyLevel === 'best' ? 'opp' : 'best'; save(); btn.textContent = `Moč odgovora: ${S.replyLevel === 'best' ? 'najboljše poteze' : 'raven nasprotnika' + (g.oppRating ? ' (' + g.oppRating + ')' : '')}`; }
     else if (r === 'copyfen') copy(btn, curFen);
     else if (r === 'copypgn') copy(btn, g.pgn || '');
     else if (r === 'ai') { const m = M[i]; $ai.textContent = 'AI razmišlja…';
@@ -548,16 +723,22 @@ async function mountReview(el, g, a) {
   });
 }
 
-let allQueue = false;
+let allQueue = null; // { total, done, cancel }
 async function analyzeAll() {
-  if (allQueue) return; allQueue = true; render();
-  for (const g of live.games.filter(x => x.pgn).slice(0, 8)) { if (!S.gan?.[g.url]?.moves) await analyzeGame(g); }
-  allQueue = false; if (!busyView()) render();
+  if (allQueue) { allQueue.cancel = true; toast('Analiza vseh partij bo ustavljena po trenutni partiji.'); return; }
+  const todo = live.games.filter(x => x.pgn && !S.gan?.[x.url]?.moves).slice(0, 8);
+  allQueue = { total: todo.length, done: 0, cancel: false }; if (!busyView()) render();
+  for (const g of todo) { if (allQueue.cancel) break; await analyzeGame(g); allQueue.done++; }
+  const n = allQueue.done; allQueue = null; if (!busyView()) render(); toast(`Analiziranih partij: ${n}.`);
 }
 function wireGames() {
   $('#anAll')?.addEventListener('click', analyzeAll);
+  document.querySelectorAll('[data-gf]').forEach(b => b.addEventListener('click', () => { gf.res = b.dataset.gf; gf.more = false; openGame = ''; render(); }));
+  $('#gMore')?.addEventListener('click', () => { gf.more = true; render(); });
+  $('#gq')?.addEventListener('input', e => { const q = e.target.value.trim().toLowerCase(); document.querySelectorAll('.glist .game').forEach(li => { li.hidden = !!q && !li.dataset.search.includes(q); }); document.querySelectorAll('.glist .dayh').forEach(h => { h.hidden = !!q; }); });
+  document.querySelectorAll('[data-copy]').forEach(b => b.addEventListener('click', async () => { const g = live.games.find(x => x.url === b.dataset.copy), a = S.gan?.[b.dataset.copy]; if (!g || !a) return; const txt = `${resName(g)} proti ${g.oppName}${g.oppRating ? ' (' + g.oppRating + ')' : ''}, ${g.opening}. ${gameSummary(g, a.found)} ${g.url}`; try { await navigator.clipboard.writeText(txt); toast('Povzetek kopiran.'); } catch (e) { toast('Kopiranje ni uspelo.'); } }));
   const byUrl = u => live.games.find(g => g.url === u);
-  document.querySelectorAll('[data-an]').forEach(b => b.addEventListener('click', () => { const g = byUrl(b.dataset.an); if (g) { analyzeGame(g); render(); } }));
+  document.querySelectorAll('[data-an]').forEach(b => b.addEventListener('click', () => { const g = byUrl(b.dataset.an); if (g) { if (S.gan?.[g.url]) { delete S.gan[g.url]; if (openGame === g.url) openGame = ''; } analyzeGame(g); render(); } }));
   document.querySelectorAll('[data-open]').forEach(b => b.addEventListener('click', () => { openGame = openGame === b.dataset.open ? '' : b.dataset.open; render(); }));
   document.querySelectorAll('[data-gp]').forEach(el => { const g = byUrl(el.dataset.gp), a = S.gan[el.dataset.gp]; if (g && a?.moves) mountReview(el, g, a); });
   document.querySelectorAll('[data-ai]').forEach(b => b.addEventListener('click', async () => {
@@ -634,47 +815,89 @@ async function enablePush() {
 const VIEWS = { danes: viewToday, partije: viewGames, napredek: viewProgress, napake: viewMistakes, nastavitve: viewSettings };
 let lastView = '';
 const busyView = () => { const v = location.hash.slice(1); return (v === 'partije' && !!document.querySelector('.gp cg-board')) || (v === 'napake' && !!document.querySelector('.puzzle cg-board')); };
+const scrollPos = {};
 function render() {
   const name = VIEWS[location.hash.slice(1)] ? location.hash.slice(1) : 'danes';
-  const keepY = name === lastView ? scrollY : 0; lastView = name;
+  if (lastView) scrollPos[lastView] = scrollY;
+  const keepY = name === lastView ? scrollY : (scrollPos[name] || 0); lastView = name;
+  document.documentElement.dataset.look = S.look === 'light' ? 'light' : 'dark';
+  document.body.dataset.view = name;
   document.querySelectorAll('nav a').forEach(a => a.setAttribute('aria-current', a.getAttribute('href') === '#' + name ? 'page' : 'false'));
   $('#view').innerHTML = VIEWS[name]();
-  $('#loading').hidden = !live.loading;
+  setLoading(live.loading);
+  $('#offline').hidden = navigator.onLine;
   const an = $('#analyzer'); if (an) mountAnalyzer(an);
   wireGames();
-  document.querySelectorAll('details.fold').forEach(d => d.addEventListener('toggle', () => { if (d.open) folds.add(d.dataset.fold); else folds.delete(d.dataset.fold); }));
-  document.querySelectorAll('.puzzle[data-id]').forEach(el => { const m = S.mistakes.find(x => x.id === el.dataset.id); if (m) mountPuzzle(el, m); });
-  const next = counted => { const iso = todayIso(); if (counted) S.done[iso] = doneCount(iso) + 1; S.cur = { iso, k: curK() + 1 }; save(); render(); scrollTo(0, 0); };
+  document.querySelectorAll('details[data-fold]').forEach(d => d.addEventListener('toggle', () => { if (d.open) folds.add(d.dataset.fold); else folds.delete(d.dataset.fold); }));
+  document.querySelectorAll('.puzzle[data-id]').forEach(el => { const m = S.mistakes.find(x => x.id === el.dataset.id); if (m) mountPuzzle(el, m, first => { if (lastView === 'napake') { mz.seen++; if (first) mz.first++; } }); });
+  // Danes
+  const next = counted => { const iso = todayIso(), before = { done: S.done[iso], cur: S.cur }; if (counted) S.done[iso] = doneCount(iso) + 1; S.cur = { iso, k: curK() + 1 }; timer = null; save(); render(); scrollTo(0, 0);
+    if (counted) { if (navigator.vibrate) navigator.vibrate(20); toast('Lekcija zabeležena.', { action: 'Razveljavi', onAction: () => { if (before.done === undefined) delete S.done[iso]; else S.done[iso] = before.done; S.cur = before.cur; save(); render(); } }); } };
   $('#doneNext')?.addEventListener('click', () => next(true));
   $('#skipNext')?.addEventListener('click', () => next(false));
   $('#backMain')?.addEventListener('click', e => { e.preventDefault(); S.cur = { iso: todayIso(), k: 0 }; save(); render(); });
-  document.querySelectorAll('.pick button').forEach(b => b.addEventListener('click', () => { S.nowMin = +b.dataset.min; save(); render(); }));
+  document.querySelectorAll('.pick button[data-min]').forEach(b => b.addEventListener('click', () => { S.nowMin = +b.dataset.min; timer = null; save(); render(); }));
+  document.querySelectorAll('[data-tgo]').forEach(b => b.addEventListener('click', () => { const key = b.dataset.tgo;
+    if (timer && timer.key === key && timer.run) { timer.left = Math.max(0, (timer.end - Date.now()) / 1000); timer.run = false; b.textContent = 'Nadaljuj'; }
+    else { const left = timer && timer.key === key && timer.left > 0 ? timer.left : +b.dataset.min * 60; timer = { key, left, end: Date.now() + left * 1000, run: true }; document.querySelectorAll('[data-tgo]').forEach(x => { x.textContent = x === b ? 'Ustavi' : 'Začni'; }); } }));
+  document.querySelectorAll('[data-day]').forEach(b => b.addEventListener('click', () => toast(`${new Date(P.parseIso(b.dataset.day)).toLocaleDateString('sl-SI', { weekday: 'long', timeZone: 'UTC' })}: ${b.dataset.title}`)));
+  // Napake
+  document.querySelectorAll('[data-mz]').forEach(b => b.addEventListener('click', () => { const k = b.dataset.mz;
+    if (k === 'next') mz.idx++; else if (k === 'prev') mz.idx = Math.max(0, mz.idx - 1); else if (k === 'all') mz = { idx: 0, all: true, first: 0, seen: 0, order: null, f: 'all' };
+    else if (k === 'del') { const id = b.dataset.id, old = S.mistakes.slice(); S.mistakes = S.mistakes.filter(m => m.id !== id); save(); toast('Napaka izbrisana.', { action: 'Razveljavi', onAction: () => { S.mistakes = old; save(); render(); } }); }
+    render(); }));
+  document.querySelectorAll('[data-mzf]').forEach(b => b.addEventListener('click', () => { mz = { idx: 0, all: b.dataset.mzf !== 'due', first: 0, seen: 0, order: null, f: b.dataset.mzf }; render(); }));
+  // Nastavitve
   $('#pushOn')?.addEventListener('click', enablePush);
-  $('#fbRefresh')?.addEventListener('click', () => refresh());
+  document.querySelectorAll('#fbRefresh').forEach(b => b.addEventListener('click', () => refresh()));
   $('#coachAi')?.addEventListener('click', () => coachAi(false));
+  document.querySelectorAll('[data-show]').forEach(b => b.addEventListener('click', () => { const i = $('#' + b.dataset.show); i.type = i.type === 'password' ? 'text' : 'password'; b.textContent = i.type === 'password' ? 'Pokaži' : 'Skrij'; }));
+  document.querySelectorAll('[data-check]').forEach(b => b.addEventListener('click', async () => { const k = b.dataset.check, out = $(k === 'user' ? '#ckUser' : k === 'li' ? '#ckLi' : '#ckGem'); out.textContent = 'Preverjam…';
+    try {
+      if (k === 'user') { const u = $('#user').value.trim(); if (!u) throw new Error('Vpiši uporabniško ime.'); const p = await ($('#platform').value === 'lichess' ? D.lichessProfile : D.chesscomProfile)(u); out.innerHTML = `<span class="cls best">Najden.</span> Rapid ${p.rapid ?? 'brez ratinga'}, blitz ${p.blitz ?? 'brez ratinga'}${p.rapidGames ? `, ${p.rapidGames} rapid partij` : ''}.`; }
+      else if (k === 'li') { const t = $('#liToken').value.trim(); if (!t) throw new Error('Vpiši žeton.'); const w = await D.lichessWeakThemes(t); out.innerHTML = `<span class="cls best">Žeton deluje.</span> Tem z dovolj nalogami: ${w.length}.`; }
+      else { const key = $('#gemKey').value.trim(); if (!key) throw new Error('Vpiši ključ.'); const r = await D.askGemini(key, $('#gemModel').value.trim(), 'Odgovori z eno besedo: deluje'); out.innerHTML = `<span class="cls best">Ključ deluje.</span> Odgovor: ${esc(r.slice(0, 40))}`; }
+    } catch (err) { out.innerHTML = `<span class="cls blunder">Ne deluje.</span> ${esc(k === 'user' ? 'Uporabnika ni mogoče najti ali ni povezave.' : err.message)}`; } }));
   $('#aiReview')?.addEventListener('click', async () => {
     const out = $('#aiOut');
     if (!S.gemKey) { out.textContent = 'Za AI pregled vpiši Gemini ključ v Nastavitvah.'; return; }
     out.textContent = 'AI razmišlja…';
-    const st = live.stats, ph = phase();
+    const st = live.stats, ph = phase(), gi = gamesInsight();
     try {
-      out.textContent = await D.askGemini(S.gemKey, S.gemModel, `Si šahovski trener. Odgovori v slovenščini, neposredno in brez olepševanja, največ 8 kratkih stavkov. Igralec: rating ${rating()} (${S.platform}), cilj 2000, faza učenja "${ph.name}", ${+S.minutes || 45} minut na dan. Zadnjih ${st.n} partij: ${st.w} zmag, ${st.d} remijev, ${st.l} porazov, ${st.timeoutPct} % porazov na čas, z belimi ${st.white} % točk, s črnimi ${st.black} %. Otvoritve (ime, partij, % točk): ${st.openings.map(o => `${o.name} ${o.n} ${o.score}%`).join('; ') || 'premalo podatkov'}. Najšibkejše taktične teme: ${live.weak.slice(0, 3).map(w => w.key).join(', ') || 'ni podatka'}. Povej tri konkretne stvari, na katere naj se ta teden osredotoči, in eno, ki naj jo neha delati. Sklepaj samo iz teh številk.`);
+      out.innerHTML = md(await D.askGemini(S.gemKey, S.gemModel, `Si šahovski trener. Odgovori v slovenščini, neposredno in brez olepševanja, največ 8 kratkih stavkov, brez markdowna. Igralec: rating ${rating()} (${S.platform}), cilj 2000, faza učenja "${ph.name}", ${+S.minutes || 45} minut na dan. Zadnjih ${st.n} partij: ${st.w} zmag, ${st.d} remijev, ${st.l} porazov, ${st.timeoutPct} % porazov na čas, z belimi ${st.white} % točk, s črnimi ${st.black} %. Otvoritve (ime, partij, % točk): ${st.openings.map(o => `${o.name} ${o.n} ${o.score}%`).join('; ') || 'premalo podatkov'}. Analizirane partije: ${gi ? JSON.stringify(gi) : 'ni podatka'}. Najšibkejše taktične teme: ${live.weak.slice(0, 3).map(w => w.key).join(', ') || 'ni podatka'}. Povej tri konkretne stvari, na katere naj se ta teden osredotoči, in eno, ki naj jo neha delati. Sklepaj samo iz teh številk.`));
     } catch (err) { out.textContent = err.message; }
   });
   $('#settings')?.addEventListener('submit', e => {
     e.preventDefault();
-    for (const id of ['platform', 'user', 'manualRating', 'minutes', 'liUser', 'liToken', 'gemKey', 'gemModel']) S[id] = $('#' + id).value.trim();
-    S.nowMin = 0; save(); live.profile = null; live.games = []; live.stats = null; live.weak = []; live.today = null;
-    location.hash = '#danes'; refresh();
+    const userChanged = S.user !== $('#user').value.trim() || S.platform !== $('#platform').value || S.liUser !== $('#liUser').value.trim() || S.liToken !== $('#liToken').value.trim();
+    for (const id of ['platform', 'user', 'manualRating', 'minutes', 'liUser', 'liToken', 'gemKey', 'gemModel', 'look', 'theme']) S[id] = $('#' + id).value.trim();
+    S.cap = +$('#cap').value; S.depth = +$('#depth').value; S.autoAn = $('#autoAn').value === '1'; S.sound = $('#sound').value === '1';
+    S.nowMin = 0; save(); applyTheme(); toast('Nastavitve shranjene.');
+    if (userChanged) { live.profile = null; live.games = []; live.stats = null; live.weak = []; live.today = null; live.days = []; live.pz = null; refresh(); } else render();
   });
-  if (keepY) scrollTo(0, keepY); else if (name !== 'danes' || !keepY) scrollTo(0, 0);
+  $('#bkExport')?.addEventListener('click', async () => { const code = btoa(unescape(encodeURIComponent(JSON.stringify({ v: 1, S: { ...S, vapid: undefined } })))); try { await navigator.clipboard.writeText(code); $('#bkMsg').textContent = `Koda je kopirana (${Math.round(code.length / 1024)} kB). Vsebuje tudi tvoje ključe, zato je ne objavljaj.`; } catch (err) { $('#bkIn').hidden = false; $('#bkIn').value = code; $('#bkMsg').textContent = 'Kopiranje ni uspelo, kodo označi in kopiraj ročno.'; } });
+  $('#bkImportBtn')?.addEventListener('click', () => { $('#bkIn').hidden = false; $('#bkImport').hidden = false; $('#bkIn').focus(); });
+  $('#bkImport')?.addEventListener('click', () => { try { const o = JSON.parse(decodeURIComponent(escape(atob($('#bkIn').value.trim())))); if (!o || o.v !== 1 || !o.S) throw new Error('napačna koda'); const vap = S.vapid; for (const k of Object.keys(S)) delete S[k]; Object.assign(S, o.S, { vapid: vap }); save(); toast('Podatki uvoženi.'); applyTheme(); refresh(); } catch (err) { $('#bkMsg').textContent = 'Koda ni veljavna. Kopiraj jo v celoti z druge naprave.'; } });
+  let wipeArmed = false;
+  $('#wipe')?.addEventListener('click', e => { if (!wipeArmed) { wipeArmed = true; e.target.textContent = 'Res izbrišem vse? Pritisni še enkrat'; setTimeout(() => { wipeArmed = false; if (e.target.isConnected) e.target.textContent = 'Izbriši vse podatke na tej napravi'; }, 4000); return; } try { localStorage.removeItem(KEY); localStorage.removeItem('sah2000-cache'); } catch (err) { /* nič */ } location.reload(); });
+  $('#updNow')?.addEventListener('click', async () => { try { const reg = await navigator.serviceWorker?.getRegistration(); if (reg) await reg.update(); if (window.caches) for (const k of await caches.keys()) await caches.delete(k); } catch (err) { /* nič */ } location.reload(); });
+  const ins = $('#install'); if (ins && installEvt) { ins.hidden = false; ins.addEventListener('click', async () => { installEvt.prompt(); installEvt = null; ins.hidden = true; }); }
+  if (keepY) scrollTo(0, keepY); else scrollTo(0, 0);
 }
+let installEvt = null;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; const b = $('#install'); if (b) b.hidden = false; });
+addEventListener('online', () => { $('#offline').hidden = true; refresh(true); });
+addEventListener('offline', () => { $('#offline').hidden = false; });
+addEventListener('error', e => { if (e.message) toast('Napaka v aplikaciji: ' + String(e.message).slice(0, 80)); });
+addEventListener('unhandledrejection', () => {});
+addEventListener('keydown', e => { if (e.ctrlKey || e.metaKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '')) return; const k = ['danes', 'partije', 'napake', 'napredek', 'nastavitve'][+e.key - 1]; if (k) location.hash = '#' + k; });
+const navigate = () => { if (document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) document.startViewTransition(render); else render(); };
 applyTheme();
-addEventListener('hashchange', render);
+addEventListener('hashchange', navigate);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 // ko se vrneš iz Lichessa v aplikacijo, se številke osvežijo same
 document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - live.at > 20000) refresh(true); });
 addEventListener('focus', () => { if (Date.now() - live.at > 20000) refresh(true); });
 render();
 setTimeout(() => { import('./board.js').catch(() => {}); import('./analyze.js').catch(() => {}); }, 1500);
-fetch('config.json').then(r => r.json()).then(c => { CFG = c || {}; }).catch(() => {}).finally(() => refresh());
+fetch('config.json').then(r => r.json()).then(c => { CFG = c || {}; }).catch(() => {}).finally(() => refresh(!!live.cached));

@@ -92,14 +92,14 @@ export async function reviewGame(pgn, color, { depth = 11, deep = 14, top = 3, o
     const m = moves[i], before = e0.cp, after = -e1.cp; // oboje z vidika igralca na potezi
     const loss = Math.max(0, winPct(before) - winPct(after));
     const bestUci = e0.best, playedUci = m.from + m.to + (m.promotion || '');
-    const line = bestUci ? sanLine(fens[i], e0.pv || bestUci) : [];
+    const line = bestUci ? sanLine(fens[i], e0.pv || bestUci, 7) : [];
     const bestSan = line[0] || '';
     let cls = classify(loss, bestUci === playedUci || !bestSan, i);
     const prev = list[i - 1];
     if (prev && ['mistake', 'blunder', 'miss'].includes(prev.cls) && ['mistake', 'blunder'].includes(cls) && winPct(after) < 75) cls = 'miss';
     return { n: Math.floor(i / 2) + 1, c: m.color, san: m.san, uci: playedUci, fb: fens[i], fa: fens[i + 1], best: bestSan, bu: bestUci || '', loss: Math.round(loss), cls,
       ww: Math.round(m.color === 'w' ? winPct(after) : 100 - winPct(after)), cp: Math.round(m.color === 'w' ? after : -after), t: times ? times[i] : null,
-      pv: BADC.includes(cls) ? line : undefined, _b: Math.round(before), _a: Math.round(after), _l: (e0.pv || '').split(' ').slice(0, 6).join(' ') };
+      pv: BADC.includes(cls) ? line : undefined, mt: before >= 9000 ? 1 : undefined, _b: Math.round(before), _a: Math.round(after), _l: (e0.pv || '').split(' ').slice(0, 6).join(' ') };
   };
   try {
     for (let i = 0; i < fens.length; i++) {
@@ -117,15 +117,15 @@ export async function reviewGame(pgn, color, { depth = 11, deep = 14, top = 3, o
     }
   } finally { eng.quit(); }
 
-  const acc = { w: [], b: [] }, found = [];
+  const acc = { w: [], b: [] }, found = [], all = [];
   list.forEach((m, i) => {
     if (m.cls !== 'book') acc[m.c].push(moveAcc(m.loss));
-    if (m.c === color && BADC.includes(m.cls) && m.best) found.push({ ply: i, moveNo: m.n, fen: m.fb, color, played: m.san, best: m.best, bestUci: m.bu, loss: m.loss, before: m._b, after: m._a, line: m._l });
+    if (m.c === color && BADC.includes(m.cls) && m.best) { const f = { ply: i, moveNo: m.n, fen: m.fb, color, played: m.san, best: m.best, bestUci: m.bu, loss: m.loss, before: m._b, after: m._a, line: m._l, cls: m.cls, pv: m.pv, mate: m.mt ? 1 : undefined }; found.push(f); if (m.loss >= 6 || m.mt) all.push(f); }
     delete m._b; delete m._a; delete m._l;
   });
   found.sort((a, b) => b.loss - a.loss);
   const avg = a => a.length ? Math.round(a.reduce((x, y) => x + y, 0) / a.length) : null;
-  return { found: found.slice(0, top).sort((a, b) => a.ply - b.ply), moves: list, accW: avg(acc.w), accB: avg(acc.b) };
+  return { found: found.slice(0, top).sort((a, b) => a.ply - b.ply), all, moves: list, accW: avg(acc.w), accB: avg(acc.b) };
 }
 export async function findMistakes(pgn, color, opts) { return (await reviewGame(pgn, color, opts)).found; }
 
@@ -153,4 +153,18 @@ export async function tryMove(fenBefore, uci, depth = 12) {
   const reply = e1 && e1.best ? { uci: e1.best, san: sanLine(c.fen(), e1.best, 1)[0] || '' } : null;
   return { san: mv.san, fen: c.fen(), loss: Math.round(loss), cls: classify(loss, same, 99), best, bestUci: e0.best || '',
     ww: Math.round(white ? winPct(after) : 100 - winPct(after)), cp: Math.round(white ? after : -after), reply, over: c.isGameOver(), mate: c.isCheckmate() };
+}
+
+// Poteza »na ravni igralca z ratingom R«: Stockfish z omejeno močjo (Skill Level) in plitvo globino. Približek, ne posnetek pravega igralca.
+let lvlEngine = null, lvlSkill = null, lvlQueue = Promise.resolve();
+export const skillFor = rating => Math.max(0, Math.min(20, Math.round(((rating || 1200) - 700) / 90)));
+export function levelMove(fen, rating) {
+  const skill = skillFor(rating), depth = skill < 5 ? 4 : skill < 10 ? 6 : skill < 15 ? 8 : 10;
+  const job = lvlQueue.then(async () => {
+    if (!lvlEngine) { lvlEngine = new Engine(); await lvlEngine.init(); }
+    if (lvlSkill !== skill) { lvlEngine.send(`setoption name Skill Level value ${skill}`); lvlSkill = skill; }
+    return (await lvlEngine.eval(fen, depth)).best;
+  });
+  lvlQueue = job.catch(() => {});
+  return job;
 }

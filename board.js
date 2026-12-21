@@ -69,3 +69,5 @@ export function clocks(pgn, n) {
   while ((m = re.exec(pgn || ''))) out.push(+m[1] * 3600 + +m[2] * 60 + +m[3]);
   return out.length >= n ? out.slice(0, n) : null;
 }
+
+export { Chess as ChessLib };
