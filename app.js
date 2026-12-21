@@ -13,7 +13,7 @@ function load() { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } ca
 if (S.minutes === 'auto' || !+S.minutes) S.minutes = 45;
 function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* brez shrambe aplikacija še vedno dela */ } }
 
-const live = { profile: null, games: [], stats: null, weak: [], today: null, days: [], pz: null, error: '', loading: false, at: 0 };
+const live = { profile: null, games: [], stats: null, weak: [], today: null, days: [], pz: null, error: '', loading: true, at: 0 };
 let CFG = {};
 const liName = () => S.liUser || (S.platform === 'lichess' ? S.user : '') || CFG.lichessUser || '';
 const todayIso = () => P.isoInLjubljana();
@@ -303,7 +303,7 @@ function viewGames() {
         <div class="ai" data-aiout="${esc(g.url)}">${a?.ai ? md(a.ai) : ''}</div>
         ${open && a ? `<div class="gp" data-gp="${esc(g.url)}"></div>` : ''}</li>`; }).join('')}</ol>${PGN_FOLD()}`;
 }
-const CLS_NAME = { best: 'Najboljša', great: 'Odlična', good: 'Dobra', inacc: 'Nenatančnost', mistake: 'Napaka', blunder: 'Groba napaka' };
+const CLS_NAME = { book: 'Otvoritev', best: 'Najboljša', great: 'Odlična', good: 'Dobra', inacc: 'Nenatančnost', mistake: 'Napaka', blunder: 'Groba napaka' };
 const rvPos = {};
 // Pregled partije poteza za potezo: šahovnica, ocena vsake poteze, kaj bi bilo boljše.
 async function mountReview(el, g, a) {

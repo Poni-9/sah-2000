@@ -51,7 +51,8 @@ class Engine {
 
 const CLS = [['best', 'Najboljša'], ['great', 'Odlična'], ['good', 'Dobra'], ['inacc', 'Nenatančnost'], ['mistake', 'Napaka'], ['blunder', 'Groba napaka']];
 export const CLASS_NAME = Object.fromEntries(CLS);
-const classify = (loss, isBest) => isBest ? 'best' : loss < 2 ? 'great' : loss < 5 ? 'good' : loss < 10 ? 'inacc' : loss < 20 ? 'mistake' : 'blunder';
+// Plitva analiza v otvoritvi rada pretirava, zato prvih 5 potez vsake strani šteje kot otvoritev, razen če gre za resno napako.
+const classify = (loss, isBest, ply) => isBest ? 'best' : ply < 10 && loss < 15 ? 'book' : loss < 2 ? 'great' : loss < 6 ? 'good' : loss < 12 ? 'inacc' : loss < 22 ? 'mistake' : 'blunder';
 const moveAcc = loss => Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * loss) - 3.1669));
 
 /**
@@ -85,11 +86,11 @@ export async function reviewGame(pgn, color, { depth = 11, top = 3, onProgress }
     const bestUci = evals[i].best, playedUci = m.from + m.to + (m.promotion || '');
     let bestSan = '';
     if (bestUci) { try { bestSan = new Chess(fens[i]).move({ from: bestUci.slice(0, 2), to: bestUci.slice(2, 4), promotion: bestUci[4] || undefined }).san; } catch (e) { bestSan = ''; } }
-    const cls = classify(loss, bestUci === playedUci || !bestSan);
-    acc[m.color].push(moveAcc(loss));
+    const cls = classify(loss, bestUci === playedUci || !bestSan, i);
+    if (cls !== 'book') acc[m.color].push(moveAcc(loss));
     const wWin = m.color === 'w' ? winPct(after) : 100 - winPct(after);
     list.push({ n: Math.floor(i / 2) + 1, c: m.color, san: m.san, uci: playedUci, fb: fens[i], fa: fens[i + 1], best: bestSan, bu: bestUci || '', loss: Math.round(loss), cls, ww: Math.round(wWin), cp: Math.round(m.color === 'w' ? after : -after) });
-    if (m.color === color && i >= 4 && bestSan && bestUci !== playedUci && loss >= 8)
+    if (m.color === color && ['inacc', 'mistake', 'blunder'].includes(cls) && bestSan)
       found.push({ ply: i, moveNo: Math.floor(i / 2) + 1, fen: fens[i], color, played: m.san, best: bestSan, bestUci, loss: Math.round(loss), before: Math.round(before), after: Math.round(after), line: evals[i].pv.split(' ').slice(0, 6).join(' ') });
   }
   found.sort((a, b) => b.loss - a.loss);
