@@ -4,7 +4,7 @@ import { coachReport, coachPrompt } from './coach.js';
 import { toast, cache, relDay, fmtTc, lineChart, bars, heat, fmtClock } from './ux.js';
 import * as X from './extra.js';
 
-const VERSION = '2026.12.21-5';
+const VERSION = '2026.12.21-6';
 
 const KEY = 'sah2000';
 const $ = s => document.querySelector(s);
@@ -179,7 +179,7 @@ function viewToday() {
       ${S.mistakes.length ? `<div class="actions"><button type="button" class="go second" data-quick="5">Vadi 5 pozicij iz svojih partij</button></div>` : ''}
       ${due ? `<p class="note" id="dueNote"><a href="#napake">Ponovi ${due} ${due === 1 ? 'svojo napako' : due === 2 ? 'svoji napaki' : due < 5 ? 'svoje napake' : 'svojih napak'}</a> (5 min), preden začneš.</p>` : ''}
       <ol class="blocks">${day.blocks.map(blockHtml).join('')}</ol>
-      <p class="why"><b>Zakaj ta lekcija:</b> ${weak ? 'po tvojih rezultatih na Lichessu ti ta tema gre najslabše.' : esc(ph.goal)} <b>Jutri:</b> ${esc(tomorrow.title)}.</p>
+      <p class="why">${weak ? '<b>Zakaj ta lekcija:</b> po tvojih rezultatih na Lichessu ti ta tema gre najslabše.' : `<b>Cilj faze ${ph.id} (${esc(ph.name)}):</b> ${esc(ph.goal)}`} <b>Jutri:</b> ${esc(tomorrow.title)}.</p>
       <p class="why"><b>Gumba spodaj:</b> »Lekcija končana« pritisni, ko narediš zgornje bloke. Lekcija se šteje v niz in dnevni cilj, odpre se naslednja. »Zamenjaj lekcijo« ti da drugo temo, ne da bi se ta štela (če ti današnja ne ustreza ali hočeš še eno).</p>
     </div><div class="colside">
       ${coachHtml()}
