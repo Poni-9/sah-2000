@@ -131,6 +131,7 @@ function viewToday() {
       ${live.error ? `<p class="err">${esc(live.error)}</p>` : ''}
       ${!S.user ? `<p class="note">Vpiši uporabniško ime v <a href="#nastavitve">Nastavitvah</a>, da se lekcije prilagodijo tvojemu ratingu in partijam.</p>` : ''}
     </header>
+    ${newGameHtml()}
     ${feedbackHtml()}
     ${coachHtml()}
     ${(() => { const n = P.dueMistakes(S.mistakes, iso).length; return n ? `<p class="note" id="dueNote">Najprej 5 minut: <a href="#napake">ponovi ${n} ${n === 1 ? 'svojo napako' : n === 2 ? 'svoji napaki' : n < 5 ? 'svoje napake' : 'svojih napak'}</a>, ki ${n === 1 ? 'je' : n === 2 ? 'sta' : n < 5 ? 'so' : 'je'} danes na vrsti. Lastne napake se ponavljajo v partijah, zato to prinese največ.</p>` : ''; })()}
@@ -256,6 +257,37 @@ async function mountPuzzle(el, m, onSolved) {
   });
 }
 
+// Nova partija: ko jo aplikacija zazna, jo sama analizira in pokaže tri največje napake.
+let gameAn = null;
+function newGameHtml() {
+  const last = live.games.find(g => g.pgn); if (!last) return '';
+  const mine = gameAn && gameAn.url === last.url;
+  if (!mine && (last.when < Date.now() - 3 * 86400000 || S.lastAnalyzed === last.url)) return '';
+  const res = last.result === 'win' ? 'zmaga' : last.result === 'loss' ? 'poraz' : 'remi';
+  const how = last.result === 'loss' ? ({ timeout: 'Izgubil si na čas.', checkmated: 'Izgubil si z matom.', resigned: 'Predal si.', abandoned: 'Partijo si zapustil.' }[last.how] || '') : '';
+  return `<section class="panel game"><h2>Nova partija: ${res} proti ${esc(last.oppName)}${last.oppRating ? ' (' + last.oppRating + ')' : ''}</h2>
+    <p class="how">${esc(last.opening)}, ${last.color === 'w' ? 'beli' : 'črni'}. ${how} <a href="${esc(last.url)}" target="_blank" rel="noopener">Odpri partijo</a></p>
+    <p class="msg" id="gaMsg">${esc(mine ? gameAn.msg : 'Pripravljam analizo…')}</p><div id="gaOut"></div></section>`;
+}
+async function autoAnalyze() {
+  const out = $('#gaOut'), last = live.games.find(g => g.pgn); if (!out || !last) return;
+  if (gameAn && gameAn.url === last.url) {
+    if (gameAn.status === 'done') for (const f of gameAn.found) { const d = document.createElement('div'); d.className = 'puzzle'; out.appendChild(d); mountPuzzle(d, f); }
+    return;
+  }
+  gameAn = { url: last.url, status: 'run', msg: 'Nalagam računalnik…', found: [] };
+  const say = t => { gameAn.msg = t; const m = $('#gaMsg'); if (m) m.textContent = t; };
+  try {
+    const A = await import('./analyze.js');
+    const found = await A.findMistakes(last.pgn, last.color, { onProgress: (i, n) => say(`Analiziram potezo ${i} od ${n}…`) });
+    for (const f of found) { f.id = `${f.fen}|${f.played}`; if (!S.mistakes.some(x => x.id === f.id)) S.mistakes.push({ ...f, added: Date.now() }); }
+    S.mistakes = S.mistakes.slice(-60); S.lastAnalyzed = last.url; save();
+    gameAn.found = found; gameAn.status = 'done';
+    gameAn.msg = found.length ? `Tvoje ${found.length === 1 ? 'največja napaka' : found.length + ' največje napake'} v tej partiji. Pri vsaki najprej sam poišči boljšo potezo. Shranjene so v zavihku Napake za ponavljanje.` : 'V tej partiji ni večjih napak s tvoje strani. Dobro odigrano.';
+  } catch (err) { gameAn.status = 'err'; gameAn.msg = 'Analiza ni uspela: ' + err.message; }
+  if ((location.hash.slice(1) || 'danes') === 'danes') render(); else say(gameAn.msg);
+}
+
 function mountAnalyzer(el) {
   const last = live.games.find(g => g.pgn);
   el.innerHTML = `${last ? `<p class="how">Zadnja partija: proti ${esc(last.oppName)} (${last.result === 'win' ? 'zmaga' : last.result === 'loss' ? 'poraz' : 'remi'}), ${esc(last.opening)}. <a href="${esc(last.url)}" target="_blank" rel="noopener">Odpri partijo</a></p>
@@ -323,6 +355,7 @@ function render() {
   $('#view').innerHTML = VIEWS[name]();
   $('#loading').hidden = !live.loading;
   const an = $('#analyzer'); if (an) mountAnalyzer(an);
+  autoAnalyze();
   document.querySelectorAll('.puzzle[data-id]').forEach(el => { const m = S.mistakes.find(x => x.id === el.dataset.id); if (m) mountPuzzle(el, m); });
   const next = counted => { const iso = todayIso(); if (counted) S.done[iso] = doneCount(iso) + 1; S.cur = { iso, k: curK() + 1 }; save(); render(); scrollTo(0, 0); };
   $('#doneNext')?.addEventListener('click', () => next(true));
