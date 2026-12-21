@@ -1,0 +1,259 @@
+import * as P from './plan.js';
+import * as D from './data.js';
+import { VAPID_PUBLIC } from './config.js';
+
+const KEY = 'sah2000';
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const DAYS = ['Pon', 'Tor', 'Sre', 'Čet', 'Pet', 'Sob', 'Ned'];
+const SHORT = { T: 'Takt.', R: 'Račun.', K: 'Konč.', S: 'Strat.', O: 'Otv.', P: 'Partija', A: 'Analiza' };
+
+const S = Object.assign({ platform: 'chesscom', user: '', liUser: '', liToken: '', manualRating: 800, minutes: 'auto', gemKey: '', gemModel: 'gemini-3.5-flash', done: {}, mistakes: [], notes: {} }, load());
+function load() { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } }
+function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* brez shrambe aplikacija še vedno dela */ } }
+
+const live = { profile: null, games: [], stats: null, weak: [], today: null, error: '', loading: false };
+const todayIso = () => P.isoInLjubljana();
+const minutesFor = iso => S.minutes === 'auto' ? P.autoMinutes(iso) : +S.minutes;
+const rating = () => live.profile?.rapid || live.profile?.blitz || +S.manualRating || 800;
+const phase = () => P.phaseFor(rating(), S.platform);
+const ctx = () => ({ platform: S.platform, weakThemes: live.weak.map(w => w.key) });
+
+async function refresh() {
+  live.loading = true; live.error = ''; render();
+  const jobs = [];
+  if (S.user) {
+    const prof = S.platform === 'lichess' ? D.lichessProfile : D.chesscomProfile;
+    const games = S.platform === 'lichess' ? D.lichessGames : D.chesscomGames;
+    jobs.push(prof(S.user).then(p => { live.profile = p; }).catch(() => { live.error = `Ne najdem uporabnika »${S.user}« ali ni povezave. Uporabljam ročno vpisan rating.`; }));
+    jobs.push(games(S.user, 30).then(g => { live.games = g; live.stats = D.summarize(g); }).catch(() => {}));
+  }
+  const li = S.liUser || (S.platform === 'lichess' ? S.user : '');
+  if (li) jobs.push(D.lichessToday(li).then(t => { live.today = t; }).catch(() => {}));
+  if (S.liToken) jobs.push(D.lichessWeakThemes(S.liToken).then(w => { live.weak = w.filter(x => P.THEMES[x.key]); }).catch(() => {}));
+  await Promise.all(jobs);
+  live.loading = false; render();
+}
+
+/* ---------- pogledi ---------- */
+function blockHtml(b, i) {
+  const links = (b.links || []).map((l, j) => `<a class="go${j ? ' second' : ''}" href="${esc(l[0])}" target="_blank" rel="noopener">${esc(l[1])}</a>`).join('');
+  let extra = '';
+  if (b.usesOpeningStats && live.stats?.openings?.length) {
+    const o = live.stats.openings[0];
+    extra = `<p class="note">Iz tvojih zadnjih partij: najslabše ti gre <b>${esc(o.name)}</b> (${o.score} % točk v ${o.n} partijah). Danes poglej najprej to.</p>`;
+  }
+  if (b.analyzer) extra = `<div id="analyzer"></div>`;
+  return `<li class="block k${b.kind}">
+    <div class="row"><h2>${esc(b.title)}</h2><span class="min">${b.min} min</span></div>
+    <p>${esc(b.text)}</p>
+    ${b.spot ? `<p class="spot"><b>Kako opaziš:</b> ${esc(b.spot)}</p>` : ''}
+    ${b.task ? `<p class="spot"><b>Naloga za partijo:</b> ${esc(b.task)}</p>` : ''}
+    ${b.note ? `<p class="note">${esc(b.note)}</p>` : ''}
+    <p class="how">${esc(b.how)}</p>${extra}
+    <div class="actions">${links}</div></li>`;
+}
+
+function viewToday() {
+  const iso = todayIso(), ph = phase(), day = P.buildDay(iso, ph.id, minutesFor(iso), ctx());
+  const done = !!S.done[iso];
+  const week = P.weekOverview(iso, ph.id, S.minutes, ctx());
+  const auto = live.today ? `<p class="auto">Danes na Lichessu: ${live.today.puzzles} nalog, ${live.today.games} partij.</p>` : '';
+  const date = new Date(P.parseIso(iso)).toLocaleDateString('sl-SI', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
+  return `<header class="top">
+      <div class="date">${esc(date)}</div>
+      <h1>${esc(day.title)}</h1>
+      <div class="chips"><span class="chip">${day.minutes} min</span><span class="chip">Faza ${ph.id}: ${esc(ph.name)}</span><span class="chip">Rating ${rating()} → ${P.GOAL}</span><span class="chip">Niz ${streak()} dni</span></div>
+      ${live.error ? `<p class="err">${esc(live.error)}</p>` : ''}
+      ${!S.user ? `<p class="note">Vpiši uporabniško ime v <a href="#nastavitve">Nastavitvah</a>, da se lekcije prilagodijo tvojemu ratingu in partijam.</p>` : ''}
+    </header>
+    <ol class="blocks">${day.blocks.map(blockHtml).join('')}</ol>
+    <label class="tick${done ? ' on' : ''}"><input type="checkbox" id="doneToday" ${done ? 'checked' : ''}> Lekcija opravljena</label>${auto}
+    <section class="panel"><h2>Ta teden</h2>
+      <div class="week">${week.map((d, i) => `<div class="${d.iso === iso ? 'today ' : ''}${S.done[d.iso] ? 'full' : ''}"><b>${DAYS[i]}</b><span>${esc(SHORT[d.type])}</span><i>${d.minutes}′</i></div>`).join('')}</div>
+    </section>`;
+}
+
+function streak() {
+  let n = 0, t = P.parseIso(todayIso());
+  if (!S.done[todayIso()]) t -= 86400000;
+  for (;;) { const iso = new Date(t).toISOString().slice(0, 10); if (!S.done[iso]) break; n++; t -= 86400000; }
+  return n;
+}
+
+function viewProgress() {
+  const r = rating(), ph = phase(), cc = P.toChessCom(r, S.platform), st = live.stats;
+  const pct = Math.max(0, Math.min(100, Math.round(100 * (cc - 400) / (P.GOAL - 400))));
+  const doneDays = Object.keys(S.done).filter(k => S.done[k]).length;
+  const rows = [[20, '1400–1500, potem stagnacija'], [30, 'okoli 1500–1600 v 2 letih'], [45, '1700–1900 v 2–3 letih'], [75, '2000 mogoč v 3–5 letih']];
+  return `<header class="top"><h1>Napredek</h1>
+      <div class="chips"><span class="chip">Rating <b>${r}</b>${live.profile ? '' : ' (ročno)'}</span><span class="chip">Do cilja še <b>${Math.max(0, P.GOAL - r)}</b></span><span class="chip">Opravljenih lekcij <b>${doneDays}</b></span></div>
+    </header>
+    <section class="panel"><h2>Faza ${ph.id} od 5: ${esc(ph.name)}</h2>
+      <div class="bar"><i style="width:${pct}%"></i></div>
+      <div class="phases">${P.PHASES.map(p => `<span class="${p.id === ph.id ? 'cur' : p.id < ph.id ? 'past' : ''}">${p.id}. ${esc(p.name)}<small>${p.from || 0}–${p.to}</small></span>`).join('')}</div>
+      <p>${esc(ph.goal)}</p>
+      <small>Meje faz so na lestvici chess.com rapid. Lichess rapid je približno 150–250 točk višji, aplikacija to preračuna sama.</small>
+    </section>
+    ${st && st.n ? `<section class="panel"><h2>Zadnjih ${st.n} partij</h2>
+      <div class="chips"><span class="chip">Zmage <b>${st.w}</b></span><span class="chip">Remiji <b>${st.d}</b></span><span class="chip">Porazi <b>${st.l}</b></span><span class="chip">Porazi na čas <b>${st.timeoutPct} %</b></span>
+      ${st.white != null ? `<span class="chip">Beli <b>${st.white} %</b></span>` : ''}${st.black != null ? `<span class="chip">Črni <b>${st.black} %</b></span>` : ''}</div>
+      ${st.openings.length ? `<table><thead><tr><th>Otvoritev</th><th>Partij</th><th>Točke</th></tr></thead><tbody>${st.openings.slice(0, 6).map(o => `<tr><td>${esc(o.name)}</td><td>${o.n}</td><td>${o.score} %</td></tr>`).join('')}</tbody></table>` : ''}
+      ${st.timeoutPct >= 25 ? `<p class="note">Več kot četrtino porazov izgubiš na čas. Igraj daljši tempo (z dodatkom) in v otvoritvi ne porabi več kot 2 minuti.</p>` : ''}
+      <div class="actions"><button class="go second" id="aiReview" type="button">AI pregled tedna</button></div><div id="aiOut" class="ai"></div>
+    </section>` : ''}
+    <section class="panel"><h2>Koliko časa za kakšen rezultat</h2>
+      <table><thead><tr><th>Na dan</th><th>Realen doseg (Lichess rapid)</th></tr></thead><tbody>${rows.map(x => `<tr><td>${x[0]} min</td><td>${x[1]}</td></tr>`).join('')}</tbody></table>
+      <small>To so ocene, ne meritve. Do 7. 2. 2027 (izpiti) je nastavljenih 20 min na dan, potem 45. V Nastavitvah lahko to spremeniš.</small>
+    </section>`;
+}
+
+function viewMistakes() {
+  const list = S.mistakes.slice().sort((a, b) => (a.seen || 0) - (b.seen || 0));
+  return `<header class="top"><h1>Moje napake</h1><p>Pozicije iz tvojih partij, kjer si izgubil največ. Vsako reši še enkrat: tapni figuro in nato polje.</p></header>
+    ${list.length ? `<ol class="blocks">${list.map(m => `<li class="block kA"><div class="row"><h2>${m.moveNo}. poteza, odigral si ${esc(m.played)}</h2><span class="min">−${m.loss} %</span></div>
+      <div class="puzzle" data-id="${esc(m.id)}"></div></li>`).join('')}</ol>` : `<p class="note">Tu še ni ničesar. Napake se dodajo, ko v sobotni lekciji analiziraš partijo.</p>`}
+    <section class="panel"><h2>Analiziraj partijo zdaj</h2><div id="analyzer"></div></section>`;
+}
+
+function viewSettings() {
+  const sel = (v, cur) => v === String(cur) ? 'selected' : '';
+  return `<header class="top"><h1>Nastavitve</h1></header>
+    <form class="panel" id="settings" autocomplete="off">
+      <label for="platform">Kje igraš partije</label>
+      <select id="platform"><option value="chesscom" ${sel('chesscom', S.platform)}>chess.com</option><option value="lichess" ${sel('lichess', S.platform)}>Lichess</option></select>
+      <label for="user">Uporabniško ime tam</label><input id="user" value="${esc(S.user)}" placeholder="npr. blaz05" inputmode="text">
+      <label for="manualRating">Rating, če uporabniškega imena ni (rapid)</label><input id="manualRating" type="number" min="100" max="2800" value="${esc(S.manualRating)}">
+      <label for="minutes">Minut na dan</label>
+      <select id="minutes"><option value="auto" ${sel('auto', S.minutes)}>Samodejno (20 do 7. 2., potem 45)</option>${[20, 30, 45, 60, 90].map(m => `<option value="${m}" ${sel(String(m), S.minutes)}>${m} min</option>`).join('')}</select>
+      <label for="liUser">Lichess uporabniško ime za naloge (neobvezno)</label><input id="liUser" value="${esc(S.liUser)}" placeholder="da aplikacija vidi, koliko nalog si rešil">
+      <label for="liToken">Lichess žeton za najšibkejše teme (neobvezno)</label><input id="liToken" value="${esc(S.liToken)}" placeholder="lip_…">
+      <small><a href="https://lichess.org/account/oauth/token/create?scopes[]=puzzle:read&description=Sah+2000" target="_blank" rel="noopener">Ustvari žeton na Lichessu</a> (samo pravica branja nalog). Z njim lekcije taktike izbirajo temo, kjer ti gre najslabše.</small>
+      <label for="gemKey">Gemini API ključ za AI razlage (neobvezno)</label><input id="gemKey" value="${esc(S.gemKey)}" placeholder="AIza…">
+      <label for="gemModel">Gemini model</label><input id="gemModel" value="${esc(S.gemModel)}">
+      <small>Ključi in žetoni ostanejo samo v tem brskalniku. Na vsaki napravi jih vpišeš enkrat.</small>
+      <div class="actions"><button class="go" type="submit">Shrani</button></div>
+    </form>
+    <section class="panel"><h2>Dnevno obvestilo</h2>
+      <p>Aplikacija ti vsak dan okoli 7.30 pošlje obvestilo z današnjo lekcijo. Na telefonu jo najprej dodaj na domači zaslon, potem vklopi obvestila.</p>
+      <div class="actions"><button class="go" id="pushOn" type="button">Vklopi obvestila na tej napravi</button></div>
+      <div id="pushOut"></div>
+    </section>`;
+}
+
+/* ---------- šahovnica ---------- */
+const GLYPH = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
+async function mountPuzzle(el, m, onSolved) {
+  const A = await import('./analyze.js');
+  const flip = m.color === 'b';
+  let from = null, shown = false;
+  const draw = msg => {
+    const b = A.fenBoard(m.fen); let html = '';
+    for (let rr = 0; rr < 8; rr++) for (let ff = 0; ff < 8; ff++) {
+      const r = flip ? 7 - rr : rr, f = flip ? 7 - ff : ff, sq = 'abcdefgh'[f] + (8 - r), pc = b[r][f];
+      const hl = shown && (sq === m.bestUci.slice(0, 2) || sq === m.bestUci.slice(2, 4));
+      html += `<button type="button" class="sq ${(r + f) % 2 ? 'dk' : 'lt'}${sq === from ? ' sel' : ''}${hl ? ' best' : ''}" data-sq="${sq}" aria-label="${sq}">${pc ? `<span class="${pc === pc.toUpperCase() ? 'wp' : 'bp'}">${GLYPH[pc.toLowerCase()]}</span>` : ''}</button>`;
+    }
+    el.innerHTML = `<div class="board">${html}</div>
+      <p class="how">${m.color === 'w' ? 'Beli' : 'Črni'} na potezi. Odigral si <b>${esc(m.played)}</b>. Poišči boljšo potezo.</p>
+      <p class="msg">${msg || ''}</p>
+      <div class="actions"><button type="button" class="go second" data-a="show">Pokaži rešitev</button>
+      <a class="go second" target="_blank" rel="noopener" href="https://lichess.org/analysis/standard/${esc(m.fen.replace(/ /g, '_'))}">Odpri v analizi</a>
+      ${S.gemKey ? '<button type="button" class="go second" data-a="ai">AI razlaga</button>' : ''}</div><div class="ai"></div>`;
+  };
+  draw();
+  el.addEventListener('click', async e => {
+    const sq = e.target.closest('.sq')?.dataset.sq, a = e.target.closest('[data-a]')?.dataset.a;
+    if (a === 'show') { shown = true; draw(`Najboljša poteza: <b>${esc(m.best)}</b>. Zapiši si v eni povedi, zakaj je nisi videl.`); return; }
+    if (a === 'ai') {
+      const out = el.querySelector('.ai'); out.textContent = 'AI razmišlja…';
+      try {
+        out.textContent = await D.askGemini(S.gemKey, S.gemModel, `Si šahovski trener. Odgovori v slovenščini, največ 5 kratkih stavkov, brez uvoda. Pozicija (FEN): ${m.fen}. Igralec z ratingom ${rating()} je odigral ${m.played}. Stockfish pravi, da je najboljša ${m.best} (varianta v UCI: ${m.line}). Ocena pred potezo ${m.before / 100}, po potezi ${m.after / 100} kmeta z igralčevega vidika. Razloži idejo najboljše poteze in kateri vzorec naj si igralec zapomni. Ne izmišljuj si drugih variant, drži se podane.`);
+      } catch (err) { out.textContent = err.message; }
+      return;
+    }
+    if (!sq || shown) return;
+    if (!from) { from = sq; draw(); return; }
+    const uci = from + sq; from = null;
+    if (uci === m.bestUci.slice(0, 4)) { shown = true; draw(`Pravilno: <b>${esc(m.best)}</b>.`); m.seen = Date.now(); m.ok = (m.ok || 0) + 1; save(); if (onSolved) onSolved(); }
+    else draw('To ni najboljša poteza. Poskusi še enkrat ali pokaži rešitev.');
+  });
+}
+
+function mountAnalyzer(el) {
+  const last = live.games.find(g => g.pgn);
+  el.innerHTML = `${last ? `<p class="how">Zadnja partija: proti ${esc(last.oppName)} (${last.result === 'win' ? 'zmaga' : last.result === 'loss' ? 'poraz' : 'remi'}), ${esc(last.opening)}. <a href="${esc(last.url)}" target="_blank" rel="noopener">Odpri partijo</a></p>
+      <div class="actions"><button type="button" class="go" id="anLast">Analiziraj zadnjo partijo</button></div>` : ''}
+    <details ${last ? '' : 'open'}><summary>Prilepi PGN ročno</summary>
+      <textarea id="pgnIn" rows="5" placeholder="Prilepi PGN partije"></textarea>
+      <label for="pgnColor">Igral sem</label><select id="pgnColor"><option value="w">bele</option><option value="b">črne</option></select>
+      <div class="actions"><button type="button" class="go second" id="anPgn">Analiziraj</button></div></details>
+    <p class="msg" id="anMsg"></p><div id="anOut"></div>`;
+  const run = async (pgn, color) => {
+    const msg = el.querySelector('#anMsg'), out = el.querySelector('#anOut');
+    out.innerHTML = ''; msg.textContent = 'Nalagam računalnik…';
+    try {
+      const A = await import('./analyze.js');
+      const found = await A.findMistakes(pgn, color, { onProgress: (i, n) => { msg.textContent = `Analiziram potezo ${i} od ${n}…`; } });
+      if (!found.length) { msg.textContent = 'V tej partiji ni večjih napak z tvoje strani. Dobro odigrano.'; return; }
+      msg.textContent = `Našel sem ${found.length} ${found.length === 1 ? 'napako' : found.length === 2 ? 'napaki' : 'napake'}. Dodane so tudi v zavihek Napake.`;
+      for (const f of found) {
+        f.id = `${f.fen}|${f.played}`;
+        if (!S.mistakes.some(x => x.id === f.id)) S.mistakes.push({ ...f, added: Date.now() });
+        const d = document.createElement('div'); d.className = 'puzzle'; out.appendChild(d); mountPuzzle(d, f);
+      }
+      S.mistakes = S.mistakes.slice(-60); save();
+    } catch (err) { msg.textContent = 'Analiza ni uspela: ' + err.message; }
+  };
+  el.querySelector('#anLast')?.addEventListener('click', () => run(last.pgn, last.color));
+  el.querySelector('#anPgn').addEventListener('click', () => { const pgn = el.querySelector('#pgnIn').value.trim(); if (pgn) run(pgn, el.querySelector('#pgnColor').value); });
+}
+
+/* ---------- obvestila ---------- */
+function b64ToBytes(s) { const p = '='.repeat((4 - s.length % 4) % 4), raw = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(raw, c => c.charCodeAt(0)); }
+async function enablePush() {
+  const out = $('#pushOut');
+  try {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window)) throw new Error('Ta brskalnik ne podpira obvestil. Na iPhonu aplikacijo najprej dodaj na domači zaslon in jo odpri od tam.');
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') throw new Error('Obvestila niso dovoljena. Dovoli jih v nastavitvah brskalnika za to stran.');
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription() || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(VAPID_PUBLIC) });
+    out.innerHTML = `<p class="how">Obvestila so vklopljena. Še zadnji korak: spodnjo kodo kopiraj in jo pošlji Claudu (ali jo dodaj v GitHub repo kot skrivnost <b>PUSH_SUBS</b>). Brez tega strežnik ne ve, kam poslati obvestilo.</p>
+      <textarea id="subCode" rows="5" readonly></textarea><div class="actions"><button type="button" class="go second" id="subCopy">Kopiraj kodo</button></div>`;
+    $('#subCode').value = JSON.stringify(sub);
+    $('#subCopy').addEventListener('click', async () => { try { await navigator.clipboard.writeText($('#subCode').value); $('#subCopy').textContent = 'Kopirano'; } catch (e) { $('#subCode').select(); } });
+  } catch (err) { out.innerHTML = `<p class="err">${esc(err.message)}</p>`; }
+}
+
+/* ---------- ogrodje ---------- */
+const VIEWS = { danes: viewToday, napredek: viewProgress, napake: viewMistakes, nastavitve: viewSettings };
+function render() {
+  const name = VIEWS[location.hash.slice(1)] ? location.hash.slice(1) : 'danes';
+  document.querySelectorAll('nav a').forEach(a => a.setAttribute('aria-current', a.getAttribute('href') === '#' + name ? 'page' : 'false'));
+  $('#view').innerHTML = VIEWS[name]();
+  $('#loading').hidden = !live.loading;
+  const an = $('#analyzer'); if (an) mountAnalyzer(an);
+  document.querySelectorAll('.puzzle[data-id]').forEach(el => { const m = S.mistakes.find(x => x.id === el.dataset.id); if (m) mountPuzzle(el, m); });
+  $('#doneToday')?.addEventListener('change', e => { S.done[todayIso()] = e.target.checked; save(); render(); });
+  $('#pushOn')?.addEventListener('click', enablePush);
+  $('#aiReview')?.addEventListener('click', async () => {
+    const out = $('#aiOut');
+    if (!S.gemKey) { out.textContent = 'Za AI pregled vpiši Gemini ključ v Nastavitvah.'; return; }
+    out.textContent = 'AI razmišlja…';
+    const st = live.stats, ph = phase();
+    try {
+      out.textContent = await D.askGemini(S.gemKey, S.gemModel, `Si šahovski trener. Odgovori v slovenščini, neposredno in brez olepševanja, največ 8 kratkih stavkov. Igralec: rating ${rating()} (${S.platform}), cilj 2000, faza učenja "${ph.name}", ${minutesFor(todayIso())} minut na dan. Zadnjih ${st.n} partij: ${st.w} zmag, ${st.d} remijev, ${st.l} porazov, ${st.timeoutPct} % porazov na čas, z belimi ${st.white} % točk, s črnimi ${st.black} %. Otvoritve (ime, partij, % točk): ${st.openings.map(o => `${o.name} ${o.n} ${o.score}%`).join('; ') || 'premalo podatkov'}. Najšibkejše taktične teme: ${live.weak.slice(0, 3).map(w => w.key).join(', ') || 'ni podatka'}. Povej tri konkretne stvari, na katere naj se ta teden osredotoči, in eno, ki naj jo neha delati. Sklepaj samo iz teh številk.`);
+    } catch (err) { out.textContent = err.message; }
+  });
+  $('#settings')?.addEventListener('submit', e => {
+    e.preventDefault();
+    for (const id of ['platform', 'user', 'manualRating', 'minutes', 'liUser', 'liToken', 'gemKey', 'gemModel']) S[id] = $('#' + id).value.trim();
+    save(); live.profile = null; live.games = []; live.stats = null; live.weak = []; live.today = null;
+    location.hash = '#danes'; refresh();
+  });
+}
+addEventListener('hashchange', render);
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+render();
+refresh();

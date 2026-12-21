@@ -1,0 +1,19 @@
+name: Dnevno obvestilo
+on:
+  schedule:
+    - cron: '30 6 * * *'   # 7.30 po zimskem času (8.30 poleti)
+  workflow_dispatch:
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install web-push@3
+      - run: node scripts/notify.mjs
+        env:
+          PUSH_SUBS: ${{ secrets.PUSH_SUBS }}
+          VAPID_PRIVATE: ${{ secrets.VAPID_PRIVATE }}
+          VAPID_PUBLIC: BGKWLHh0UYYsgli4h9MUelyTQIGqVp18Ce29fSPEZGjiaUPm9P4WDmRNGELKhBYrAwkYb8q_RctRsJoxsuujZ0Y
