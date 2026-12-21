@@ -438,3 +438,6 @@ details>summary{transition:color .15s}
 body:has(.tac[data-on]) .dock,body:has(.optrain) .dock{position:static;margin-top:12px;box-shadow:none;background:transparent;padding-left:0;padding-right:0;transform:none}
 
 .dock{grid-template-columns:1fr} @media(max-width:859px){.dock .go{width:100%}}
+
+.olb{text-decoration:none;text-align:left;color:var(--ink)} .olb b{text-decoration:underline;text-underline-offset:3px} .olrun{display:flex;flex-direction:column;gap:8px} .olrun .msg{min-height:3.6em;margin:0}
+body:has(.olrun) .dock{position:static}
