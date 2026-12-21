@@ -123,7 +123,16 @@ export async function askGemini(key, model, prompt) {
     method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
     body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }] }),
   });
-  if (!r.ok) throw new Error(`Gemini je vrnil napako ${r.status}. Preveri ključ in ime modela v nastavitvah.`);
+  if (!r.ok) {
+    let why = ''; try { why = (await r.json())?.error?.message || ''; } catch (e) { /* brez opisa */ }
+    const k = String(key).trim();
+    const hint = k.startsWith('lip_') ? 'V polju za Gemini ključ je Lichess žeton. Ta spada v polje »Lichess žeton«.'
+      : k.startsWith('sk-') ? 'To je ključ OpenAI (ChatGPT), ne Gemini. Gemini ključ dobiš na aistudio.google.com/apikey.'
+      : r.status === 401 || r.status === 403 || /API key/i.test(why) ? 'Google je ključ zavrnil. Ustvari nov ključ na aistudio.google.com/apikey in ga prilepi brez presledkov.'
+      : r.status === 404 ? `Model »${model}« ne obstaja. V Nastavitvah vpiši veljavno ime modela.`
+      : r.status === 429 ? 'Presežena je brezplačna kvota za danes. Poskusi kasneje.' : 'Preveri ključ in ime modela v Nastavitvah.';
+    throw new Error(`Gemini napaka ${r.status}. ${hint}${why ? ' Sporočilo Googla: ' + why.slice(0, 160) : ''}`);
+  }
   const j = await r.json();
   return (j.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim();
 }
