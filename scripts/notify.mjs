@@ -20,7 +20,7 @@ try {
 } catch (e) { console.log('Ratinga ni bilo mogoče prebrati, uporabljam privzetega.'); }
 
 const iso = P.isoInLjubljana();
-const minutes = cfg.minutes === 'auto' ? P.autoMinutes(iso) : +cfg.minutes;
+const minutes = +cfg.minutes || 45;
 const day = P.buildDay(iso, P.phaseFor(rating, cfg.platform).id, minutes, { platform: cfg.platform });
 const payload = JSON.stringify({ title: `Šah danes: ${day.title}`, body: `${day.minutes} min. ${day.blocks[0].text}`, url: cfg.appUrl });
 

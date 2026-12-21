@@ -22,7 +22,7 @@ export function phaseFor(rating, platform) {
   const r = toChessCom(rating || 0, platform);
   return PHASES.find(p => r < p.to) || PHASES[PHASES.length - 1];
 }
-export function autoMinutes(dateIso) { return dateIso <= EXAMS_END ? 20 : 45; }
+export function autoMinutes() { return 45; }
 
 const L = 'https://lichess.org';
 const yt = q => 'https://www.youtube.com/results?search_query=' + encodeURIComponent(q);
@@ -182,8 +182,17 @@ export function timeControl(minutes) { return minutes < 30 ? '10+0' : minutes < 
  * Lekcija za en dan.
  * ctx: { platform: 'chesscom'|'lichess', weakThemes: [ključi tem, najšibkejša prva] }
  */
-export function buildDay(iso, phaseId, minutes, ctx = {}) {
-  const tpl = WEEK[phaseId], wd = weekday(iso), type = tpl[wd], n = occurrence(iso, phaseId, type);
+// Vrstni red dodatnih lekcij istega dne (k = 1, 2, 3 ...).
+const EXTRA = ['T', 'K', 'R', 'T', 'P', 'S', 'O'];
+export function buildDay(iso, phaseId, minutes, ctx = {}, k = 0) {
+  const tpl = WEEK[phaseId], wd = weekday(iso);
+  let type = tpl[wd], n = occurrence(iso, phaseId, type);
+  if (k > 0) {
+    const di = Math.max(0, dayIndex(iso));
+    type = EXTRA[(di + k - 1) % EXTRA.length];
+    n = di * 3 + k * 5 + 1; // druga tema kot v glavni lekciji dneva
+  }
+  if (type === 'P' && minutes < 15) type = 'T'; // za partijo je premalo časa
   const playUrl = ctx.platform === 'lichess' ? `${L}/` : 'https://www.chess.com/play/online';
   const playName = ctx.platform === 'lichess' ? 'Lichess' : 'chess.com';
   const tc = timeControl(minutes);
@@ -237,7 +246,7 @@ export function buildDay(iso, phaseId, minutes, ctx = {}) {
     if (wd === 0 || wd === 2) blocks.push({ kind: 'P', min: extra, title: `Partija ${extra >= 30 ? '15+10' : '10+0'}`, text: 'Dodatna partija. Uporabi današnjo temo, če se pokaže priložnost.', how: 'Po partiji zapiši eno napako.', links: [[playUrl, `Igraj na ${playName}`]] });
     else blocks.push({ kind: 'T', min: extra, title: 'Mešana taktika', text: 'Naloge brez znane teme, kot v pravi partiji.', how: 'Enako pravilo: najprej izračun, potem klik.', links: [[`${L}/training`, 'Odpri naloge']] });
   }
-  return { iso, type, title, minutes: blocks.reduce((a, b) => a + b.min, 0), blocks, phaseId };
+  return { iso, type, title, minutes: blocks.reduce((a, b) => a + b.min, 0), blocks, phaseId, k };
 }
 
 export function weekOverview(iso, phaseId, minutes, ctx) {

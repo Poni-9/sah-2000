@@ -7,13 +7,16 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const DAYS = ['Pon', 'Tor', 'Sre', 'Čet', 'Pet', 'Sob', 'Ned'];
 const SHORT = { T: 'Takt.', R: 'Račun.', K: 'Konč.', S: 'Strat.', O: 'Otv.', P: 'Partija', A: 'Analiza' };
 
-const S = Object.assign({ platform: 'chesscom', user: '', liUser: '', liToken: '', manualRating: 800, minutes: 'auto', gemKey: '', gemModel: 'gemini-3.5-flash', done: {}, mistakes: [], notes: {} }, load());
+const S = Object.assign({ platform: 'chesscom', user: '', liUser: '', liToken: '', manualRating: 800, minutes: 45, gemKey: '', gemModel: 'gemini-3.5-flash', done: {}, mistakes: [], notes: {} }, load());
 function load() { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } }
+if (S.minutes === 'auto' || !+S.minutes) S.minutes = 45;
 function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* brez shrambe aplikacija še vedno dela */ } }
 
 const live = { profile: null, games: [], stats: null, weak: [], today: null, error: '', loading: false };
 const todayIso = () => P.isoInLjubljana();
-const minutesFor = iso => S.minutes === 'auto' ? P.autoMinutes(iso) : +S.minutes;
+const minutesFor = () => +S.nowMin || +S.minutes || 45;
+const doneCount = iso => S.done[iso] === true ? 1 : (+S.done[iso] || 0);
+const curK = () => (S.cur && S.cur.iso === todayIso() ? S.cur.k : 0);
 const rating = () => live.profile?.rapid || live.profile?.blitz || +S.manualRating || 800;
 const phase = () => P.phaseFor(rating(), S.platform);
 const ctx = () => ({ platform: S.platform, weakThemes: live.weak.map(w => w.key) });
@@ -54,20 +57,23 @@ function blockHtml(b, i) {
 }
 
 function viewToday() {
-  const iso = todayIso(), ph = phase(), day = P.buildDay(iso, ph.id, minutesFor(iso), ctx());
-  const done = !!S.done[iso];
-  const week = P.weekOverview(iso, ph.id, S.minutes, ctx());
+  const iso = todayIso(), ph = phase(), k = curK(), mins = minutesFor(), day = P.buildDay(iso, ph.id, mins, ctx(), k);
+  const cnt = doneCount(iso);
+  const week = P.weekOverview(iso, ph.id, +S.minutes || 45, ctx());
   const auto = live.today ? `<p class="auto">Danes na Lichessu: ${live.today.puzzles} nalog, ${live.today.games} partij.</p>` : '';
   const date = new Date(P.parseIso(iso)).toLocaleDateString('sl-SI', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
   return `<header class="top">
       <div class="date">${esc(date)}</div>
       <h1>${esc(day.title)}</h1>
-      <div class="chips"><span class="chip">${day.minutes} min</span><span class="chip">Faza ${ph.id}: ${esc(ph.name)}</span><span class="chip">Rating ${rating()} → ${P.GOAL}</span><span class="chip">Niz ${streak()} dni</span></div>
+      <div class="chips"><span class="chip">${day.minutes} min</span><span class="chip">Faza ${ph.id}: ${esc(ph.name)}</span><span class="chip">Rating ${rating()} → ${P.GOAL}</span><span class="chip">Niz ${streak()} dni</span><span class="chip">Danes opravljeno: <b>${cnt}</b></span></div>
+      <div class="pick" role="group" aria-label="Koliko časa imaš zdaj"><span>Imam</span>${[10, 20, 30, 45, 60, 90].map(m => `<button type="button" data-min="${m}" aria-pressed="${m === mins}">${m}</button>`).join('')}<span>min</span></div>
+      ${k ? `<p class="auto">Dodatna lekcija št. ${k + 1} za danes. <a href="#danes" id="backMain">Nazaj na glavno lekcijo dneva</a></p>` : ''}
       ${live.error ? `<p class="err">${esc(live.error)}</p>` : ''}
       ${!S.user ? `<p class="note">Vpiši uporabniško ime v <a href="#nastavitve">Nastavitvah</a>, da se lekcije prilagodijo tvojemu ratingu in partijam.</p>` : ''}
     </header>
     <ol class="blocks">${day.blocks.map(blockHtml).join('')}</ol>
-    <label class="tick${done ? ' on' : ''}"><input type="checkbox" id="doneToday" ${done ? 'checked' : ''}> Lekcija opravljena</label>${auto}
+    <div class="actions"><button type="button" class="go ok" id="doneNext">Opravljeno, daj naslednjo lekcijo</button><button type="button" class="go second" id="skipNext">Druga lekcija (brez štetja)</button></div>
+    <p class="auto">Lekcij na dan ni omejenih. Vsaka naslednja ima drugo temo. Čas zgoraj lahko spremeniš za vsako posebej.</p>${auto}
     <section class="panel"><h2>Ta teden</h2>
       <div class="week">${week.map((d, i) => `<div class="${d.iso === iso ? 'today ' : ''}${S.done[d.iso] ? 'full' : ''}"><b>${DAYS[i]}</b><span>${esc(SHORT[d.type])}</span><i>${d.minutes}′</i></div>`).join('')}</div>
     </section>`;
@@ -83,7 +89,7 @@ function streak() {
 function viewProgress() {
   const r = rating(), ph = phase(), cc = P.toChessCom(r, S.platform), st = live.stats;
   const pct = Math.max(0, Math.min(100, Math.round(100 * (cc - 400) / (P.GOAL - 400))));
-  const doneDays = Object.keys(S.done).filter(k => S.done[k]).length;
+  const doneDays = Object.keys(S.done).reduce((a, k) => a + doneCount(k), 0);
   const rows = [[20, '1400–1500, potem stagnacija'], [30, 'okoli 1500–1600 v 2 letih'], [45, '1700–1900 v 2–3 letih'], [75, '2000 mogoč v 3–5 letih']];
   return `<header class="top"><h1>Napredek</h1>
       <div class="chips"><span class="chip">Rating <b>${r}</b>${live.profile ? '' : ' (ročno)'}</span><span class="chip">Do cilja še <b>${Math.max(0, P.GOAL - r)}</b></span><span class="chip">Opravljenih lekcij <b>${doneDays}</b></span></div>
@@ -103,7 +109,7 @@ function viewProgress() {
     </section>` : ''}
     <section class="panel"><h2>Koliko časa za kakšen rezultat</h2>
       <table><thead><tr><th>Na dan</th><th>Realen doseg (Lichess rapid)</th></tr></thead><tbody>${rows.map(x => `<tr><td>${x[0]} min</td><td>${x[1]}</td></tr>`).join('')}</tbody></table>
-      <small>To so ocene, ne meritve. Do 7. 2. 2027 (izpiti) je nastavljenih 20 min na dan, potem 45. V Nastavitvah lahko to spremeniš.</small>
+      <small>To so ocene, ne meritve. Privzeto je 45 min na dan, pri vsaki lekciji pa lahko izbereš, koliko časa imaš.</small>
     </section>`;
 }
 
@@ -123,8 +129,8 @@ function viewSettings() {
       <select id="platform"><option value="chesscom" ${sel('chesscom', S.platform)}>chess.com</option><option value="lichess" ${sel('lichess', S.platform)}>Lichess</option></select>
       <label for="user">Uporabniško ime tam</label><input id="user" value="${esc(S.user)}" placeholder="npr. blaz05" inputmode="text">
       <label for="manualRating">Rating, če uporabniškega imena ni (rapid)</label><input id="manualRating" type="number" min="100" max="2800" value="${esc(S.manualRating)}">
-      <label for="minutes">Minut na dan</label>
-      <select id="minutes"><option value="auto" ${sel('auto', S.minutes)}>Samodejno (20 do 7. 2., potem 45)</option>${[20, 30, 45, 60, 90].map(m => `<option value="${m}" ${sel(String(m), S.minutes)}>${m} min</option>`).join('')}</select>
+      <label for="minutes">Privzeto minut za lekcijo</label>
+      <select id="minutes">${[10, 20, 30, 45, 60, 90].map(m => `<option value="${m}" ${sel(String(m), S.minutes)}>${m} min</option>`).join('')}</select>
       <label for="liUser">Lichess uporabniško ime za naloge (neobvezno)</label><input id="liUser" value="${esc(S.liUser)}" placeholder="da aplikacija vidi, koliko nalog si rešil">
       <label for="liToken">Lichess žeton za najšibkejše teme (neobvezno)</label><input id="liToken" value="${esc(S.liToken)}" placeholder="lip_…">
       <small><a href="https://lichess.org/account/oauth/token/create?scopes[]=puzzle:read&description=Sah+2000" target="_blank" rel="noopener">Ustvari žeton na Lichessu</a> (samo pravica branja nalog). Z njim lekcije taktike izbirajo temo, kjer ti gre najslabše.</small>
@@ -247,7 +253,11 @@ function render() {
   $('#loading').hidden = !live.loading;
   const an = $('#analyzer'); if (an) mountAnalyzer(an);
   document.querySelectorAll('.puzzle[data-id]').forEach(el => { const m = S.mistakes.find(x => x.id === el.dataset.id); if (m) mountPuzzle(el, m); });
-  $('#doneToday')?.addEventListener('change', e => { S.done[todayIso()] = e.target.checked; save(); render(); });
+  const next = counted => { const iso = todayIso(); if (counted) S.done[iso] = doneCount(iso) + 1; S.cur = { iso, k: curK() + 1 }; save(); render(); scrollTo(0, 0); };
+  $('#doneNext')?.addEventListener('click', () => next(true));
+  $('#skipNext')?.addEventListener('click', () => next(false));
+  $('#backMain')?.addEventListener('click', e => { e.preventDefault(); S.cur = { iso: todayIso(), k: 0 }; save(); render(); });
+  document.querySelectorAll('.pick button').forEach(b => b.addEventListener('click', () => { S.nowMin = +b.dataset.min; save(); render(); }));
   $('#pushOn')?.addEventListener('click', enablePush);
   $('#aiReview')?.addEventListener('click', async () => {
     const out = $('#aiOut');
@@ -255,13 +265,13 @@ function render() {
     out.textContent = 'AI razmišlja…';
     const st = live.stats, ph = phase();
     try {
-      out.textContent = await D.askGemini(S.gemKey, S.gemModel, `Si šahovski trener. Odgovori v slovenščini, neposredno in brez olepševanja, največ 8 kratkih stavkov. Igralec: rating ${rating()} (${S.platform}), cilj 2000, faza učenja "${ph.name}", ${minutesFor(todayIso())} minut na dan. Zadnjih ${st.n} partij: ${st.w} zmag, ${st.d} remijev, ${st.l} porazov, ${st.timeoutPct} % porazov na čas, z belimi ${st.white} % točk, s črnimi ${st.black} %. Otvoritve (ime, partij, % točk): ${st.openings.map(o => `${o.name} ${o.n} ${o.score}%`).join('; ') || 'premalo podatkov'}. Najšibkejše taktične teme: ${live.weak.slice(0, 3).map(w => w.key).join(', ') || 'ni podatka'}. Povej tri konkretne stvari, na katere naj se ta teden osredotoči, in eno, ki naj jo neha delati. Sklepaj samo iz teh številk.`);
+      out.textContent = await D.askGemini(S.gemKey, S.gemModel, `Si šahovski trener. Odgovori v slovenščini, neposredno in brez olepševanja, največ 8 kratkih stavkov. Igralec: rating ${rating()} (${S.platform}), cilj 2000, faza učenja "${ph.name}", ${+S.minutes || 45} minut na dan. Zadnjih ${st.n} partij: ${st.w} zmag, ${st.d} remijev, ${st.l} porazov, ${st.timeoutPct} % porazov na čas, z belimi ${st.white} % točk, s črnimi ${st.black} %. Otvoritve (ime, partij, % točk): ${st.openings.map(o => `${o.name} ${o.n} ${o.score}%`).join('; ') || 'premalo podatkov'}. Najšibkejše taktične teme: ${live.weak.slice(0, 3).map(w => w.key).join(', ') || 'ni podatka'}. Povej tri konkretne stvari, na katere naj se ta teden osredotoči, in eno, ki naj jo neha delati. Sklepaj samo iz teh številk.`);
     } catch (err) { out.textContent = err.message; }
   });
   $('#settings')?.addEventListener('submit', e => {
     e.preventDefault();
     for (const id of ['platform', 'user', 'manualRating', 'minutes', 'liUser', 'liToken', 'gemKey', 'gemModel']) S[id] = $('#' + id).value.trim();
-    save(); live.profile = null; live.games = []; live.stats = null; live.weak = []; live.today = null;
+    S.nowMin = 0; save(); live.profile = null; live.games = []; live.stats = null; live.weak = []; live.today = null;
     location.hash = '#danes'; refresh();
   });
 }

@@ -2,6 +2,6 @@
   "platform": "chesscom",
   "username": "",
   "manualRating": 800,
-  "minutes": "auto",
+  "minutes": 45,
   "appUrl": "https://poni-9.github.io/sah-2000/"
 }
