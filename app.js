@@ -315,8 +315,9 @@ function viewGames() {
         <div class="ai" data-aiout="${esc(g.url)}">${a?.ai ? md(a.ai) : ''}</div>
         ${open && a ? `<div class="gp" data-gp="${esc(g.url)}"></div>` : ''}</li>`; }).join('')}</ol>${PGN_FOLD()}`;
 }
-const CLS_NAME = { book: 'Otvoritev', best: 'Najboljša', great: 'Odlična', good: 'Dobra', inacc: 'Nenatančnost', mistake: 'Napaka', miss: 'Zamujena priložnost', blunder: 'Groba napaka' };
-const CLS_MARK = { best: ['★', '#2e9e5b'], great: ['!', '#2e9e5b'], inacc: ['?!', '#c9a400'], mistake: ['?', '#e07b12'], miss: ['✗', '#d0569b'], blunder: ['??', '#c8342b'] };
+const CLS_ORDER = ['brill', 'best', 'great', 'good', 'book', 'inacc', 'mistake', 'miss', 'blunder'];
+const CLS_NAME = { brill: 'Sijajna', book: 'Otvoritev', best: 'Najboljša', great: 'Odlična', good: 'Dobra', inacc: 'Nenatančnost', mistake: 'Napaka', miss: 'Zamujena priložnost', blunder: 'Groba napaka' };
+const CLS_MARK = { brill: ['!!', '#14a3a8'], best: ['★', '#2e9e5b'], great: ['!', '#2e9e5b'], inacc: ['?!', '#c9a400'], mistake: ['?', '#e07b12'], miss: ['✗', '#d0569b'], blunder: ['??', '#c8342b'] };
 const BAD = ['inacc', 'mistake', 'miss', 'blunder'];
 const accOf = loss => Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * loss) - 3.1669));
 const avgAcc = ms => { const x = ms.filter(m => m.cls !== 'book'); return x.length ? Math.round(x.reduce((a, m) => a + accOf(m.loss), 0) / x.length) : null; };
@@ -330,144 +331,203 @@ function gameInsights(g, a) {
   return { acc: g.color === 'w' ? a.accW : a.accB, opp: g.color === 'w' ? a.accB : a.accW, ph, bad: bad.length, fast: badT.filter(m => m.t < 5).length, badTimed: badT.length, tBad: avgT(badT), tAll: avgT(timed) };
 }
 let audioCtx = null;
-function tick(capture) {
+function tick(kind) { // true = jemanje, false = poteza, 'check' | 'good' | 'bad'
   if (S.sound === false) return;
+  const seq = kind === 'good' ? [[520, 0], [780, 0.09]] : kind === 'bad' ? [[160, 0], [115, 0.1]] : kind === 'check' ? [[430, 0], [430, 0.08]] : [[kind === true ? 190 : 300, 0]];
   try {
     audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
-    const o = audioCtx.createOscillator(), gn = audioCtx.createGain(), t = audioCtx.currentTime;
-    o.type = 'triangle'; o.frequency.value = capture ? 190 : 300; gn.gain.setValueAtTime(0.0001, t); gn.gain.exponentialRampToValueAtTime(0.12, t + 0.008); gn.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
-    o.connect(gn).connect(audioCtx.destination); o.start(t); o.stop(t + 0.1);
+    for (const [f, d] of seq) { const o = audioCtx.createOscillator(), gn = audioCtx.createGain(), t = audioCtx.currentTime + d;
+      o.type = 'triangle'; o.frequency.value = f; gn.gain.setValueAtTime(0.0001, t); gn.gain.exponentialRampToValueAtTime(0.12, t + 0.008); gn.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
+      o.connect(gn).connect(audioCtx.destination); o.start(t); o.stop(t + 0.1); }
   } catch (e) { /* brez zvoka */ }
 }
 const rvPos = {}; let rvKey = null;
 addEventListener('keydown', e => { if (rvKey && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '')) rvKey(e); });
-// Pregled partije poteza za potezo na živi šahovnici: graf, ocena vsake poteze, puščice, čas, ponovitev napak.
+const PIECE = { p: '♟', n: '♞', b: '♝', r: '♜', q: '♛' };
+const THEMES = [['green', 'zelena'], ['brown', 'rjava'], ['blue', 'modra'], ['gray', 'siva']];
+const applyTheme = () => { document.body.dataset.board = THEMES.some(t => t[0] === S.theme) ? S.theme : 'green'; };
+const fmtClk = t => (t >= 3600 ? `${Math.floor(t / 3600)}:${String(Math.floor(t % 3600 / 60)).padStart(2, '0')}:${String(Math.floor(t % 60)).padStart(2, '0')}` : `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`);
+// Poteze za prikaz: najboljša poteza z žrtvijo figure v odprti poziciji dobi oznako »Sijajna«.
+function reviewMoves(a, B) {
+  const M = a.moves.map(m => ({ ...m }));
+  M.forEach((m, k) => {
+    const after = m.c === 'w' ? m.ww : 100 - m.ww, before = k ? (m.c === 'w' ? M[k - 1].ww : 100 - M[k - 1].ww) : 50;
+    if (['best', 'great'].includes(m.cls) && after >= 45 && before <= 92 && B.isSacrifice(m.fb, m.uci)) m.cls = 'brill';
+  });
+  return M;
+}
+const markHtml = k => (CLS_MARK[k] ? `<em class="mk" style="background:${CLS_MARK[k][1]}">${CLS_MARK[k][0]}</em>` : '<em class="mk none"></em>');
+// Začetni zaslon pregleda: natančnost obeh, število potez po razredih, gumb za začetek.
+function reviewStart(el, g, a, B) {
+  const M = reviewMoves(a, B), mine = M.filter(m => m.c === g.color), opp = M.filter(m => m.c !== g.color), cnt = (arr, k) => arr.filter(m => m.cls === k).length;
+  const ins = gameInsights(g, a), errs = mine.filter(m => BAD.includes(m.cls)).length;
+  const phName = { o: 'Otvoritev', m: 'Središčnica', e: 'Končnica' }, phVals = ['o', 'm', 'e'].filter(k => ins.ph[k] != null);
+  el.innerHTML = `<div class="rvstart">
+    <div class="accs"><div class="me"><span>${esc(S.user || 'Ti')}</span><b>${ins.acc ?? '–'}</b><i>natančnost</i></div><div><span>${esc(g.oppName || 'Nasprotnik')}</span><b>${ins.opp ?? '–'}</b><i>natančnost</i></div></div>
+    <table class="clst"><tbody>${CLS_ORDER.map(k => `<tr><td class="num">${cnt(mine, k)}</td><td class="nm cls ${k}">${markHtml(k)}${CLS_NAME[k]}</td><td class="num">${cnt(opp, k)}</td></tr>`).join('')}</tbody></table>
+    ${phVals.length ? `<p class="how">${phVals.map(k => `${phName[k]} ${ins.ph[k]} %`).join(' · ')}</p>` : ''}
+    <div class="actions"><button type="button" class="go" data-start>${errs ? `Začni pregled (${errs} ${errs === 1 ? 'tvoja napaka' : errs === 2 ? 'tvoji napaki' : errs < 5 ? 'tvoje napake' : 'tvojih napak'})` : 'Začni pregled'}</button></div></div>`;
+  el.querySelector('[data-start]').addEventListener('click', () => { rvPos['go:' + g.url] = 1; mountReview(el, g, a); });
+}
+// Pregled partije poteza za potezo na živi šahovnici: napake se odprejo kot naloga (klikneš boljšo potezo), trener razloži, graf, ure, material.
 async function mountReview(el, g, a) {
   const B = await import('./board.js');
-  const M = a.moves, mine = M.filter(m => m.c === g.color), opp = M.filter(m => m.c !== g.color), cnt = (arr, k) => arr.filter(m => m.cls === k).length;
-  const ins = gameInsights(g, a), N = M.length;
+  applyTheme();
+  if (!rvPos['go:' + g.url]) { reviewStart(el, g, a, B); return; }
+  const M = reviewMoves(a, B), mine = M.filter(m => m.c === g.color), opp = M.filter(m => m.c !== g.color), cnt = (arr, k) => arr.filter(m => m.cls === k).length;
+  const ins = gameInsights(g, a), N = M.length, clk = B.clocks(g.pgn, N);
   const errIdx = M.map((m, k) => (m.c === g.color && BAD.includes(m.cls) ? k : -1)).filter(k => k >= 0);
-  let i = rvPos[g.url] ?? (errIdx.length ? errIdx[0] : 0), mode = 'game', busy = false, auto = null, retry = null, lineTimer = null;
-  const phName = { o: 'Otvoritev', m: 'Središčnica', e: 'Končnica' }, phVals = ['o', 'm', 'e'].filter(k => ins.ph[k] != null), worst = phVals.slice().sort((x, y) => ins.ph[x] - ins.ph[y])[0];
+  const fresh = rvPos[g.url] == null;
+  let i = rvPos[g.url] ?? (errIdx.length ? errIdx[0] : 0), mode = 'game', busy = false, auto = null, retry = null, lineTimer = null, curFen = M[0].fb;
   const pts = M.map((m, k) => `${k + 1},${100 - m.ww}`).join(' ');
-  const rows = ['best', 'great', 'good', 'book', 'inacc', 'mistake', 'miss', 'blunder'].map(k => `<tr><td class="cls ${k}">${CLS_NAME[k]}</td><td>${cnt(mine, k)}</td><td>${cnt(opp, k)}</td></tr>`).join('');
+  const rows = CLS_ORDER.map(k => `<tr><td class="cls ${k}">${CLS_NAME[k]}</td><td>${cnt(mine, k)}</td><td>${cnt(opp, k)}</td></tr>`).join('');
   const timeTxt = ins.tAll == null ? 'Ta partija nima zapisanih ur, zato časa ne morem pokazati.' : `Za potezo si porabil povprečno ${ins.tAll} s${ins.tBad != null ? `, za napake ${ins.tBad} s` : ''}.${ins.badTimed ? ` ${ins.fast} od ${ins.badTimed} napak si odigral v manj kot 5 sekundah.` : ''}`;
-  el.innerHTML = `<div class="rvsum"><span>Ti <b>${ins.acc ?? '–'} %</b></span><span>nasprotnik ${ins.opp ?? '–'} %</span>${phVals.map(k => `<span class="${k === worst && phVals.length > 1 ? 'cls mistake' : ''}">${phName[k]} ${ins.ph[k]} %</span>`).join('')}</div>
-    <svg class="graph" viewBox="0 0 ${N} 100" preserveAspectRatio="none" role="img" aria-label="Graf ocene skozi partijo"><rect width="${N}" height="100" class="gbg"/><polygon class="garea" points="0,50 ${pts} ${N},100 0,100"/><line x1="0" x2="${N}" y1="50" y2="50" class="gmid"/>${errIdx.map(k => `<line x1="${k + 1}" x2="${k + 1}" y1="0" y2="100" class="gerr ${M[k].cls}"/>`).join('')}<line class="gcur" x1="0" x2="0" y1="0" y2="100"/></svg>
-    <div class="evalbar" title="Kdo stoji bolje (belo = beli)"><i></i><span></span></div>
-    <div class="cgb"></div>
-    <div class="rvnav"><button type="button" data-r="first" aria-label="Na začetek">⏮</button><button type="button" data-r="prev" aria-label="Poteza nazaj">◀</button><button type="button" data-r="next" aria-label="Poteza naprej">▶</button><button type="button" data-r="auto" aria-label="Predvajaj partijo">⏵⏵</button><button type="button" class="wide" data-r="err">Naslednja napaka</button></div>
-    <p class="rvtext"></p>
+  const names = { [g.color]: [S.user || 'Ti', g.myRating], [g.color === 'w' ? 'b' : 'w']: [g.oppName || 'Nasprotnik', g.oppRating] };
+  const strip = side => `<div class="pl" data-side="${side}"><b class="pn"></b><span class="cap"></span><span class="clk"></span></div>`;
+  const mvBtn = (x, k) => `${x.c === 'w' ? `<i>${x.n}.</i>` : k === 0 ? `<i>${x.n}.</i><span></span>` : ''}<button type="button" data-k="${k}" class="mv ${x.cls}${x.c === g.color ? ' me' : ''}">${esc(x.san)}${CLS_MARK[x.cls] && x.cls !== 'best' ? markHtml(x.cls) : ''}</button>`;
+  const themeName = () => THEMES.find(t => t[0] === document.body.dataset.board)[1];
+  el.innerHTML = `<div class="rvhead"><span>${esc(g.opening || '')}</span><span>Ti <b>${ins.acc ?? '–'} %</b> · nasprotnik ${ins.opp ?? '–'} %</span></div>
+    ${strip('top')}
+    <div class="bwrap"><div class="evalv" title="Kdo stoji bolje (belo = beli)"><i></i><span></span></div><div class="cgb"></div></div>
+    ${strip('bot')}
+    <div class="coachb"><span class="cico" aria-hidden="true">♞</span><p class="rvtext"></p></div>
     <div class="actions rvact"></div><div class="ai"></div>
-    <div class="moves">${M.map((x, k) => `${x.c === 'w' ? `<i>${x.n}.</i>` : ''}<button type="button" data-k="${k}" class="mv ${x.cls}${x.c === g.color ? ' me' : ''}">${esc(x.san)}${BAD.includes(x.cls) ? CLS_MARK[x.cls][0] : ''}</button>`).join('')}</div>
+    <div class="rvnav"><button type="button" data-r="first" aria-label="Na začetek">⏮</button><button type="button" data-r="prev" aria-label="Poteza nazaj">◀</button><button type="button" data-r="next" aria-label="Poteza naprej">▶</button><button type="button" data-r="last" aria-label="Na konec">⏭</button><button type="button" data-r="auto" aria-label="Predvajaj partijo">⏵⏵</button><button type="button" class="wide" data-r="err">Naslednja napaka</button></div>
+    <svg class="graph" viewBox="0 0 ${N} 100" preserveAspectRatio="none" role="img" aria-label="Graf ocene skozi partijo"><rect width="${N}" height="100" class="gbg"/><polygon class="garea" points="0,50 ${pts} ${N},100 0,100"/><line x1="0" x2="${N}" y1="50" y2="50" class="gmid"/>${errIdx.map(k => `<line x1="${k + 1}" x2="${k + 1}" y1="0" y2="100" class="gerr ${M[k].cls}"/>`).join('')}<line class="gcur" x1="0" x2="0" y1="0" y2="100"/></svg>
+    <div class="moves grid">${M.map(mvBtn).join('')}</div>
     <details class="rvmore"><summary>Statistika potez, čas in nastavitve</summary>
       <table><thead><tr><th>Poteze</th><th>Ti</th><th>Nasprotnik</th></tr></thead><tbody>${rows}</tbody></table>
       <p class="how">${esc(timeTxt)}</p>
-      <div class="actions"><button type="button" class="go second" data-r="flip">Obrni šahovnico</button><button type="button" class="go second" data-r="sound">Zvok: ${S.sound === false ? 'izklopljen' : 'vklopljen'}</button></div>
-      <p class="legend"><span class="cls blunder">?? groba napaka</span><span class="cls miss">✗ zamujena priložnost</span><span class="cls mistake">? napaka</span><span class="cls inacc">?! nenatančnost</span><span>podčrtane so tvoje poteze</span></p></details>`;
+      <div class="actions"><button type="button" class="go second" data-r="flip">Obrni šahovnico</button><button type="button" class="go second" data-r="theme">Plošča: ${themeName()}</button><button type="button" class="go second" data-r="sound">Zvok: ${S.sound === false ? 'izklopljen' : 'vklopljen'}</button><button type="button" class="go second" data-r="autoreply">Računalnik odgovarja sam: ${S.autoReply ? 'da' : 'ne'}</button><button type="button" class="go second" data-r="copyfen">Kopiraj pozicijo (FEN)</button><button type="button" class="go second" data-r="copypgn">Kopiraj partijo (PGN)</button></div>
+      <p class="how">Tipke: ← → poteza, Home/End začetek in konec, preslednica predvajanje.</p></details>`;
   const cg = B.makeBoard(el.querySelector('.cgb'), { fen: M[0].fb, orientation: g.color === 'b' ? 'black' : 'white' });
-  const $t = el.querySelector('.rvtext'), $a = el.querySelector('.rvact'), $ai = el.querySelector('.ai'), $cur = el.querySelector('.gcur');
-  const bar = m => { el.querySelector('.evalbar i').style.width = (m ? m.ww : 50) + '%'; el.querySelector('.evalbar span').textContent = !m ? '0.0' : Math.abs(m.cp) >= 9000 ? (m.cp > 0 ? 'mat za belega' : 'mat za črnega') : `${m.cp > 0 ? '+' : ''}${(m.cp / 100).toFixed(1)}`; };
+  const $t = el.querySelector('.rvtext'), $a = el.querySelector('.rvact'), $ai = el.querySelector('.ai'), $cur = el.querySelector('.gcur'), $ico = el.querySelector('.cico'), $ev = el.querySelector('.evalv');
+  const show = (fen, o) => { curFen = fen; B.show(cg, fen, o); };
+  const bar = m => { $ev.classList.toggle('flip', cg.state.orientation === 'black'); $ev.querySelector('i').style.height = (m ? m.ww : 50) + '%';
+    $ev.querySelector('span').textContent = !m ? '0.0' : Math.abs(m.cp) >= 9000 ? 'M' : `${m.cp > 0 ? '+' : ''}${(m.cp / 100).toFixed(1)}`; $ev.dataset.lead = !m || m.ww >= 50 ? 'w' : 'b'; };
+  // imena, pojedene figure, prednost v materialu in ura obeh igralcev; ply = zadnja odigrana poteza (−1 = začetek)
+  const strips = (fen, ply) => {
+    const mat = B.material(fen), top = cg.state.orientation === 'white' ? 'b' : 'w';
+    for (const [side, c] of [['top', top], ['bot', top === 'w' ? 'b' : 'w']]) {
+      const s = el.querySelector(`.pl[data-side="${side}"]`), lead = mat.diff * (c === 'w' ? 1 : -1);
+      s.querySelector('.pn').textContent = `${names[c][0]}${names[c][1] ? ' (' + names[c][1] + ')' : ''}`;
+      s.querySelector('.cap').textContent = mat[c].map(x => PIECE[x]).join('') + (lead > 0 ? ` +${lead}` : '');
+      let t = null; if (clk) for (let k = ply; k >= 0; k--) if (M[k].c === c) { t = clk[k]; break; }
+      s.querySelector('.clk').textContent = t == null ? '' : fmtClk(t);
+      s.classList.toggle('turn', fen.split(' ')[1] === c);
+    }
+  };
+  const coach = k => { const mk = CLS_MARK[k]; $ico.textContent = mk ? mk[0] : '♞'; $ico.style.background = mk ? mk[1] : ''; };
+  const markCur = k => { el.querySelectorAll('.mv.cur').forEach(x => x.classList.remove('cur')); $cur.setAttribute('x1', k + 1); $cur.setAttribute('x2', k + 1);
+    const cur = el.querySelector(`.mv[data-k="${k}"]`); if (cur) { cur.classList.add('cur'); const box = el.querySelector('.moves'); box.scrollTop = Math.max(0, cur.offsetTop - box.offsetTop - 60); } };
   const brushOf = c => (BAD.includes(c) ? (c === 'inacc' ? 'yellow' : 'red') : 'green');
+  const sound = san => tick(/[+#]/.test(san) ? 'check' : san.includes('x'));
   const stopAuto = () => { if (auto) { clearInterval(auto); auto = null; el.querySelector('[data-r="auto"]').textContent = '⏵⏵'; } if (lineTimer) { clearTimeout(lineTimer); lineTimer = null; } };
-  const retryBtn = () => (errIdx.length ? `<button type="button" class="go second" data-r="retry">Reši svoje napake (${errIdx.length})</button>` : '');
+  const retryBtn = () => (errIdx.length ? `<button type="button" class="go second" data-r="retry">Reši vse svoje napake (${errIdx.length})</button>` : '');
   const draw = (silent) => {
-    mode = 'game'; rvPos[g.url] = i; $ai.textContent = '';
-    el.querySelectorAll('.mv.cur').forEach(x => x.classList.remove('cur'));
-    $cur.setAttribute('x1', i + 1); $cur.setAttribute('x2', i + 1);
-    if (i < 0) { B.show(cg, M[0].fb, { move: (o, d) => explore(M[0].fb, o, d) }); bar(null); $t.innerHTML = 'Začetna pozicija. Pritisni ▶ ali puščico desno.'; $a.innerHTML = retryBtn(); return; }
+    mode = 'game'; rvPos[g.url] = i; $ai.textContent = ''; markCur(i);
+    if (i < 0) { show(M[0].fb, { move: (o, d) => explore(M[0].fb, o, d) }); bar(null); strips(M[0].fb, -1); coach(); $t.innerHTML = 'Začetna pozicija. Pritisni ▶ ali puščico desno.'; $a.innerHTML = retryBtn(); return; }
     const m = M[i], me = m.c === g.color, bad = BAD.includes(m.cls), mark = CLS_MARK[m.cls];
     const shapes = [];
     if (mark) shapes.push(B.badge(m.uci.slice(2, 4), mark[0], mark[1]));
     if (bad && m.bu) shapes.push(B.arrow(m.bu, 'green'));
     if (bad) shapes.push(B.arrow(m.uci, brushOf(m.cls)));
-    B.show(cg, m.fa, { last: [m.uci.slice(0, 2), m.uci.slice(2, 4)], shapes, move: i < N - 1 || !/#/.test(m.san) ? (o, d) => explore(m.fa, o, d) : undefined });
-    if (!silent) tick(m.san.includes('x'));
-    bar(m);
-    const cur = el.querySelector(`.mv[data-k="${i}"]`); if (cur) { cur.classList.add('cur'); const box = el.querySelector('.moves'); box.scrollTop = Math.max(0, cur.offsetTop - box.offsetTop - 40); }
+    show(m.fa, { last: [m.uci.slice(0, 2), m.uci.slice(2, 4)], shapes, tint: mark ? m.cls : undefined, move: i < N - 1 || !/#/.test(m.san) ? (o, d) => explore(m.fa, o, d) : undefined });
+    if (!silent) sound(m.san);
+    bar(m); strips(m.fa, i); coach(m.cls);
     const tt = m.t != null ? ` · ${m.t < 10 ? m.t.toFixed(1).replace('.', ',') : Math.round(m.t)} s` : '';
     let text = `<b>${m.n}${m.c === 'w' ? '.' : '…'} ${esc(m.san)}</b> · ${me ? 'Ti' : 'Nasprotnik'} · <span class="cls ${m.cls}">${CLS_NAME[m.cls]}</span>${tt}`;
     if (bad && m.best) text += `<br>${m.cls === 'miss' ? (me ? 'Nasprotnik je pogrešil, ti pa priložnosti nisi izkoristil.' : 'Priložnosti ni izkoristil.') : (me ? 'Izgubil si' : 'Izgubil je') + ` ${m.loss} % možnosti za zmago.`} Boljše: <b>${esc(m.best)}</b>${m.pv && m.pv.length > 1 ? `, nato ${esc(m.pv.slice(1).join(' '))}` : ''}.${me && m.t != null && m.t < 5 ? ' Odigral si v manj kot 5 s: prehitro.' : ''}`;
+    else if (m.cls === 'brill') text += '<br>Žrtev figure, ki je hkrati najboljša poteza.';
     else if (m.cls === 'best') text += '<br>Najboljša poteza v tej poziciji.';
     else if (m.cls === 'book') text += '<br>Otvoritvena poteza, brez ocene.';
-    text += '<br><small>Kaj če? Potegni katerokoli figuro in računalnik oceni tvojo potezo. Partija ostane nespremenjena.</small>';
+    text += '<br><small>Kaj če? Klikni katerokoli figuro in polje: računalnik oceni tvojo potezo, partija ostane nespremenjena.</small>';
     $t.innerHTML = text;
-    $a.innerHTML = `<button type="button" class="go${bad && me ? '' : ' second'}" data-r="try">Poskusi sam</button>${bad && m.pv?.length ? '<button type="button" class="go second" data-r="line">Predvajaj boljšo varianto</button>' : ''}${bad && me && S.gemKey ? '<button type="button" class="go second" data-r="ai">AI: zakaj</button>' : ''}${retryBtn()}`;
+    $a.innerHTML = `${bad && me ? '<button type="button" class="go" data-r="try">Popravi potezo</button>' : ''}${bad && m.pv?.length ? '<button type="button" class="go second" data-r="line">Predvajaj boljšo varianto</button>' : ''}${bad && me && S.gemKey ? '<button type="button" class="go second" data-r="ai">AI: zakaj</button>' : ''}${retryBtn()}`;
   };
   const retryBar = () => (retry ? `<b>Napaka ${retry.pos + 1} od ${retry.list.length}.</b> ` : '');
   const retryNextBtn = () => (retry ? `<button type="button" class="go" data-r="rnext">${retry.pos + 1 < retry.list.length ? 'Naslednja napaka' : 'Končaj in pokaži rezultat'}</button>` : '');
+  const tryBtns = solved => `${solved ? (retry ? retryNextBtn() : errIdx.length > 1 ? '<button type="button" class="go" data-r="err">Naslednja napaka</button>' : '') : '<button type="button" class="go second" data-r="hint">Namig</button><button type="button" class="go second" data-r="showbest">Pokaži rešitev</button>'}${retry && !solved ? retryNextBtn() : ''}<button type="button" class="go second" data-r="back">${solved ? 'Nazaj na partijo' : 'Pokaži, kaj sem odigral'}</button>`;
+  // Napaka kot naloga: pozicija pred tvojo potezo, klikneš boljšo potezo in računalnik jo takoj oceni.
   const startTry = () => {
     stopAuto();
-    const m = M[Math.max(0, i)]; mode = 'try'; $ai.textContent = '';
-    bar(M[i - 1] || null);
-    $t.innerHTML = `${retryBar()}Pozicija pred potezo <b>${m.n}${m.c === 'w' ? '.' : '…'} ${esc(m.san)}</b>. Na potezi je ${m.c === 'w' ? 'beli' : 'črni'}: povleci figuro, računalnik takoj pove, ali je poteza dobra.`;
-    $a.innerHTML = `<button type="button" class="go second" data-r="showbest">Pokaži najboljšo</button>${retry ? retryNextBtn() : '<button type="button" class="go second" data-r="back">Nazaj na partijo</button>'}`;
-    B.show(cg, m.fb, { last: i > 0 ? [M[i - 1].uci.slice(0, 2), M[i - 1].uci.slice(2, 4)] : undefined, move: async (orig, dest) => {
+    const m = M[Math.max(0, i)]; mode = 'try'; $ai.textContent = ''; rvPos[g.url] = i; markCur(i);
+    bar(M[i - 1] || null); strips(m.fb, i - 1); coach(m.c === g.color && BAD.includes(m.cls) ? m.cls : undefined);
+    $t.innerHTML = `${retryBar()}<b>${m.n}. poteza, na potezi je ${m.c === 'w' ? 'beli' : 'črni'}.</b> ${m.c === g.color ? 'Tu si' : 'Nasprotnik je tu'} odigral <b>${esc(m.san)}</b>${BAD.includes(m.cls) ? ` (<span class="cls ${m.cls}">${CLS_NAME[m.cls].toLowerCase()}</span>)` : ''}. Najdi boljšo potezo: klikni figuro in nato polje.`;
+    $a.innerHTML = tryBtns(false);
+    show(m.fb, { last: i > 0 ? [M[i - 1].uci.slice(0, 2), M[i - 1].uci.slice(2, 4)] : undefined, move: async (orig, dest) => {
       if (busy) return; busy = true;
       const uci = B.toUci(m.fb, orig, dest);
       tick(false); $t.innerHTML = 'Računalnik preverja tvojo potezo…';
       try {
         const A = await import('./analyze.js');
-        const r = uci.slice(0, 4) === m.uci.slice(0, 4) ? { san: m.san, fen: m.fa, loss: m.loss, cls: m.cls === 'book' ? 'good' : m.cls, best: m.best, bestUci: m.bu } : await A.tryMove(m.fb, uci, 11);
+        const r = uci.slice(0, 4) === m.uci.slice(0, 4) ? { san: m.san, fen: m.fa, loss: m.loss, cls: m.cls === 'book' ? 'good' : m.cls === 'brill' ? 'best' : m.cls, best: m.best, bestUci: m.bu } : await A.tryMove(m.fb, uci, 11);
         const mark = CLS_MARK[r.cls], shapes = [B.arrow(uci, brushOf(r.cls))], good = !BAD.includes(r.cls);
         if (mark) shapes.push(B.badge(uci.slice(2, 4), mark[0], mark[1]));
-        if (!good && r.bestUci) shapes.push(B.arrow(r.bestUci, 'green'));
-        B.show(cg, r.fen, { last: [uci.slice(0, 2), uci.slice(2, 4)], shapes });
+        if (!good && r.bestUci && !retry) shapes.push(B.arrow(r.bestUci, 'green'));
+        show(r.fen, { last: [uci.slice(0, 2), uci.slice(2, 4)], shapes, tint: mark ? r.cls : undefined });
+        tick(good ? 'good' : 'bad'); coach(r.cls);
         if (!good && navigator.vibrate) navigator.vibrate(30);
         if (retry && good) retry.fixed.add(i);
         $t.innerHTML = `${retryBar()}Tvoja poteza <b>${esc(r.san)}</b>: <span class="cls ${r.cls}">${CLS_NAME[r.cls]}</span>.` + (!good ? ` Stane ${r.loss} % možnosti za zmago.${retry ? '' : ` Najboljše je <b>${esc(r.best)}</b> (zelena puščica).`}` : r.cls === 'best' ? ' To je najboljša poteza.' : ` Skoraj tako dobra kot najboljša (${esc(r.best)}).`) + (uci.slice(0, 4) === m.uci.slice(0, 4) ? ' To si tudi odigral.' : '');
-        $a.innerHTML = `<button type="button" class="go${good ? ' second' : ''}" data-r="try">${good ? 'Poskusi še drugo potezo' : 'Poskusi znova'}</button>${retry ? retryNextBtn() : '<button type="button" class="go second" data-r="back">Nazaj na partijo</button>'}`;
+        $a.innerHTML = good ? tryBtns(true) : `<button type="button" class="go" data-r="try">Poskusi znova</button>${retry ? retryNextBtn() : ''}<button type="button" class="go second" data-r="back">Nazaj na partijo</button>`;
       } catch (err) { $t.textContent = 'Preverjanje ni uspelo: ' + err.message; }
       busy = false;
     } });
   };
-  // »Kaj če«: iz katerekoli pozicije potegneš svojo potezo, računalnik jo oceni, in lahko nadaljuješ varianto.
+  // »Kaj če«: iz katerekoli pozicije potegneš svojo potezo, računalnik jo oceni, in lahko nadaljuješ varianto (po želji računalnik odgovarja sam).
   let vr = null;
-  const explore = async (fen, orig, dest) => {
+  const explore = async (fen, orig, dest, isReply) => {
     if (busy) return; busy = true; stopAuto(); retry = null;
     if (mode !== 'var') { mode = 'var'; vr = { line: [], stack: [{ fen, last: cg.state.lastMove }] }; }
     const uci = B.toUci(fen, orig, dest);
-    tick(false); $ai.textContent = ''; $t.innerHTML = 'Računalnik preverja tvojo potezo…';
+    if (!isReply) tick(false); $ai.textContent = ''; $t.innerHTML = isReply ? 'Računalnik odgovarja…' : 'Računalnik preverja tvojo potezo…';
     try {
       const A = await import('./analyze.js'), r = await A.tryMove(fen, uci, 11);
       const good = !BAD.includes(r.cls), mark = CLS_MARK[r.cls], last = [uci.slice(0, 2), uci.slice(2, 4)];
-      const shapes = [B.arrow(uci, brushOf(r.cls))];
-      if (mark) shapes.push(B.badge(last[1], mark[0], mark[1]));
-      if (r.reply) shapes.push(B.arrow(r.reply.uci, 'blue'));
-      vr.line.push(r.san); vr.stack.push({ fen: r.fen, last, reply: r.reply });
-      B.show(cg, r.fen, { last, shapes, move: r.over ? undefined : (o, d) => explore(r.fen, o, d) });
-      if (!good && navigator.vibrate) navigator.vibrate(30);
-      bar({ ww: r.ww, cp: r.cp });
+      const shapes = isReply ? [] : [B.arrow(uci, brushOf(r.cls))];
+      if (mark && !isReply) shapes.push(B.badge(last[1], mark[0], mark[1]));
+      const autoReply = S.autoReply && !isReply && r.reply && !r.over;
+      if (r.reply && !isReply && !autoReply) shapes.push(B.arrow(r.reply.uci, 'blue'));
+      vr.line.push(r.san); vr.stack.push({ fen: r.fen, last, reply: isReply ? null : r.reply });
+      show(r.fen, { last, shapes, tint: mark && !isReply ? r.cls : undefined, move: r.over ? undefined : (o, d) => explore(r.fen, o, d) });
+      if (isReply) sound(r.san); else if (!good) { tick('bad'); if (navigator.vibrate) navigator.vibrate(30); }
+      bar({ ww: r.ww, cp: r.cp }); strips(r.fen, -1); coach(isReply ? undefined : r.cls);
       const ev = Math.abs(r.cp) >= 9000 ? (r.mate ? 'mat' : 'forsiran mat') : `${r.cp > 0 ? '+' : ''}${(r.cp / 100).toFixed(1)}`;
-      $t.innerHTML = `<b>Kaj če:</b> ${esc(vr.line.join(' '))}<br><b>${esc(r.san)}</b>: <span class="cls ${r.cls}">${CLS_NAME[r.cls]}</span>, ocena ${ev}.` + (!good ? ` Stane ${r.loss} % možnosti. Boljše: <b>${esc(r.best)}</b>.` : '') + (r.reply ? ` Najboljši odgovor: <b>${esc(r.reply.san)}</b> (modra puščica).` : r.mate ? ' Mat.' : '');
-      $a.innerHTML = `${r.reply ? '<button type="button" class="go" data-r="vreply">Odigraj odgovor</button>' : ''}<button type="button" class="go second" data-r="vback">Korak nazaj</button><button type="button" class="go second" data-r="back">Nazaj na partijo</button>`;
+      $t.innerHTML = `<b>Kaj če:</b> ${esc(vr.line.join(' '))}<br>` + (isReply ? `Računalnik je odgovoril <b>${esc(r.san)}</b>, ocena ${ev}.${r.over ? '' : ' Ti si na potezi.'}`
+        : `<b>${esc(r.san)}</b>: <span class="cls ${r.cls}">${CLS_NAME[r.cls]}</span>, ocena ${ev}.` + (!good ? ` Stane ${r.loss} % možnosti. Boljše: <b>${esc(r.best)}</b>.` : '') + (autoReply ? '' : r.reply ? ` Najboljši odgovor: <b>${esc(r.reply.san)}</b> (modra puščica).` : r.mate ? ' Mat.' : ''));
+      $a.innerHTML = `${r.reply && !isReply && !autoReply ? '<button type="button" class="go" data-r="vreply">Odigraj odgovor</button>' : ''}<button type="button" class="go second" data-r="vback">Korak nazaj</button><button type="button" class="go second" data-r="back">Nazaj na partijo</button>`;
+      if (autoReply) { busy = false; lineTimer = setTimeout(() => { if (mode === 'var' && el.isConnected) explore(r.fen, r.reply.uci.slice(0, 2), r.reply.uci.slice(2, 4), true); }, 650); return; }
     } catch (err) { $t.textContent = 'Preverjanje ni uspelo: ' + err.message; }
     busy = false;
   };
   const go = r => {
     stopAuto(); retry = null;
-    if (r === 'first') i = -1; else if (r === 'prev') i = Math.max(-1, i - 1); else if (r === 'next') i = Math.min(N - 1, i + 1);
-    else if (r === 'err') { const j = errIdx.find(x => x > i) ?? errIdx[0]; if (j != null) i = j; }
+    if (r === 'first') i = -1; else if (r === 'prev') i = Math.max(-1, i - 1); else if (r === 'next') i = Math.min(N - 1, i + 1); else if (r === 'last') i = N - 1;
+    else if (r === 'err') { const j = errIdx.find(x => x > i) ?? errIdx[0]; if (j != null) { i = j; startTry(); return; } }
     draw();
   };
-  draw(true);
+  if (fresh && errIdx.length) startTry(); else draw(true);
   if (!rvPos['seen:' + g.url]) { rvPos['seen:' + g.url] = 1; el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
-  rvKey = e => { if (!el.isConnected) { rvKey = null; return; } if (e.key === 'ArrowLeft') { e.preventDefault(); go('prev'); } else if (e.key === 'ArrowRight') { e.preventDefault(); go('next'); } };
+  rvKey = e => { if (!el.isConnected) { rvKey = null; return; } const k = { ArrowLeft: 'prev', ArrowRight: 'next', Home: 'first', End: 'last' }[e.key];
+    if (k) { e.preventDefault(); go(k); } else if (e.key === ' ') { e.preventDefault(); el.querySelector('[data-r="auto"]').click(); } };
   el.querySelector('.graph').addEventListener('click', e => { const r = e.currentTarget.getBoundingClientRect(); stopAuto(); retry = null; i = Math.max(0, Math.min(N - 1, Math.round((e.clientX - r.left) / r.width * N) - 1)); draw(); });
+  const copy = async (btn, text) => { const old = btn.textContent; try { await navigator.clipboard.writeText(text); btn.textContent = 'Kopirano'; } catch (err) { btn.textContent = 'Kopiranje ni uspelo'; } setTimeout(() => { btn.textContent = old; }, 1500); };
   el.addEventListener('click', async e => {
-    const k = e.target.closest('[data-k]')?.dataset.k, r = e.target.closest('[data-r]')?.dataset.r;
-    if (k != null) { stopAuto(); retry = null; i = +k; draw(); return; }
+    const k = e.target.closest('[data-k]')?.dataset.k, btn = e.target.closest('[data-r]'), r = btn?.dataset.r;
+    if (k != null) { stopAuto(); retry = null; i = +k; if (errIdx.includes(i)) startTry(); else draw(); return; }
     if (!r) return;
     if (r === 'try') { if (i < 0) i = 0; startTry(); }
     else if (r === 'back') draw(true);
-    else if (r === 'vreply') { const top = vr?.stack[vr.stack.length - 1]; if (top?.reply) explore(top.fen, top.reply.uci.slice(0, 2), top.reply.uci.slice(2, 4)); }
-    else if (r === 'vback') { if (!vr || vr.stack.length <= 2) { draw(true); return; } vr.stack.pop(); vr.line.pop(); const top = vr.stack[vr.stack.length - 1];
-      B.show(cg, top.fen, { last: top.last, shapes: top.reply ? [B.arrow(top.reply.uci, 'blue')] : [], move: (o, d) => explore(top.fen, o, d) }); $t.innerHTML = `<b>Kaj če:</b> ${esc(vr.line.join(' '))}<br>Potegni naslednjo potezo.`; }
-    else if (r === 'showbest') { const m = M[Math.max(0, i)]; if (m.bu) { B.show(cg, m.fb, { shapes: [B.arrow(m.bu, 'green')] }); $t.innerHTML = `${retryBar()}Najboljša poteza je <b>${esc(m.best)}</b> (zelena puščica).`; } }
-    else if (r === 'auto') { if (auto) { stopAuto(); return; } stopAuto(); retry = null; if (i >= N - 1) i = -1; e.target.closest('[data-r]').textContent = '⏸'; auto = setInterval(() => { if (!el.isConnected || i >= N - 1) { stopAuto(); return; } i++; draw(); }, 900); }
+    else if (r === 'hint') { const m = M[Math.max(0, i)]; if (m.bu) { cg.setAutoShapes([B.circle(m.bu.slice(0, 2), 'green')]); $t.innerHTML = `${retryBar()}Namig: premakni figuro na označenem polju.`; } }
+    else if (r === 'vreply') { const top = vr?.stack[vr.stack.length - 1]; if (top?.reply) explore(top.fen, top.reply.uci.slice(0, 2), top.reply.uci.slice(2, 4), true); }
+    else if (r === 'vback') { stopAuto(); if (!vr || vr.stack.length <= 2) { draw(true); return; } vr.stack.pop(); vr.line.pop(); const top = vr.stack[vr.stack.length - 1];
+      show(top.fen, { last: top.last, shapes: top.reply ? [B.arrow(top.reply.uci, 'blue')] : [], move: (o, d) => explore(top.fen, o, d) }); strips(top.fen, -1); $t.innerHTML = `<b>Kaj če:</b> ${esc(vr.line.join(' '))}<br>Klikni naslednjo potezo.`; }
+    else if (r === 'showbest') { const m = M[Math.max(0, i)]; if (m.bu) { show(m.fb, { shapes: [B.arrow(m.bu, 'green')] }); $t.innerHTML = `${retryBar()}Najboljša poteza je <b>${esc(m.best)}</b> (zelena puščica).${m.pv && m.pv.length > 1 ? ` Nato ${esc(m.pv.slice(1).join(' '))}.` : ''}`; $a.innerHTML = `<button type="button" class="go second" data-r="try">Poskusi znova</button>${retry ? retryNextBtn() : errIdx.length > 1 ? '<button type="button" class="go" data-r="err">Naslednja napaka</button>' : ''}<button type="button" class="go second" data-r="back">Nazaj na partijo</button>`; } }
+    else if (r === 'auto') { if (auto) { stopAuto(); return; } stopAuto(); retry = null; if (i >= N - 1) i = -1; btn.textContent = '⏸'; auto = setInterval(() => { if (!el.isConnected || i >= N - 1) { stopAuto(); return; } i++; draw(); }, 900); }
     else if (r === 'line') { stopAuto(); const m = M[i], steps = B.lineFens(m.fb, m.pv); let q = 0; mode = 'line';
-      B.show(cg, m.fb); $t.innerHTML = `Boljša varianta: <b>${esc(m.pv.join(' '))}</b>`; $a.innerHTML = '<button type="button" class="go second" data-r="back">Nazaj na partijo</button>';
-      const step = () => { if (!el.isConnected || mode !== 'line' || q >= steps.length) return; const st = steps[q++]; B.show(cg, st.fen, { last: st.last, shapes: q === 1 ? [B.badge(st.last[1], '★', '#2e9e5b')] : [] }); tick(st.san.includes('x')); lineTimer = setTimeout(step, 850); };
+      show(m.fb); $t.innerHTML = `Boljša varianta: <b>${esc(m.pv.join(' '))}</b>`; $a.innerHTML = '<button type="button" class="go second" data-r="back">Nazaj na partijo</button>';
+      const step = () => { if (!el.isConnected || mode !== 'line' || q >= steps.length) return; const st = steps[q++]; show(st.fen, { last: st.last, shapes: q === 1 ? [B.badge(st.last[1], '★', '#2e9e5b')] : [] }); strips(st.fen, -1); sound(st.san); lineTimer = setTimeout(step, 850); };
       lineTimer = setTimeout(step, 450); }
     else if (r === 'retry') { stopAuto(); retry = { list: errIdx.slice(), pos: 0, fixed: new Set() }; i = retry.list[0]; startTry(); }
     else if (r === 'rnext') {
@@ -475,8 +535,12 @@ async function mountReview(el, g, a) {
       else if (retry) { const fixed = retry.fixed, adj = avgAcc(mine.map(m => (fixed.has(M.indexOf(m)) ? { ...m, loss: 0 } : m))); const n = fixed.size, tot = retry.list.length; retry = null; draw(true);
         $t.innerHTML = `<b>Popravil si ${n} od ${tot} napak.</b> Natančnost v partiji ${ins.acc} %, s popravljenimi potezami bi bila <b>${adj} %</b>.`; }
     }
-    else if (r === 'flip') cg.toggleOrientation();
-    else if (r === 'sound') { S.sound = S.sound === false; save(); e.target.closest('[data-r]').textContent = `Zvok: ${S.sound === false ? 'izklopljen' : 'vklopljen'}`; tick(false); }
+    else if (r === 'flip') { cg.toggleOrientation(); if (mode === 'game') draw(true); else { bar(M[i] || null); strips(curFen, i); } }
+    else if (r === 'theme') { const at = THEMES.findIndex(t => t[0] === document.body.dataset.board); S.theme = THEMES[(at + 1) % THEMES.length][0]; save(); applyTheme(); btn.textContent = `Plošča: ${themeName()}`; }
+    else if (r === 'sound') { S.sound = S.sound === false; save(); btn.textContent = `Zvok: ${S.sound === false ? 'izklopljen' : 'vklopljen'}`; tick(false); }
+    else if (r === 'autoreply') { S.autoReply = !S.autoReply; save(); btn.textContent = `Računalnik odgovarja sam: ${S.autoReply ? 'da' : 'ne'}`; }
+    else if (r === 'copyfen') copy(btn, curFen);
+    else if (r === 'copypgn') copy(btn, g.pgn || '');
     else if (r === 'ai') { const m = M[i]; $ai.textContent = 'AI razmišlja…';
       try { $ai.innerHTML = md(await D.askGemini(S.gemKey, S.gemModel, `Si šahovski trener. Slovensko, največ 5 kratkih stavkov, brez uvoda in brez markdowna. Pozicija pred potezo (FEN): ${m.fb}. Igralec z ratingom ${rating()} je odigral ${m.san}${m.t != null ? ` (porabil ${m.t} s)` : ''}, Stockfish pravi, da je boljše ${m.best}${m.pv ? ' z nadaljevanjem ' + m.pv.join(' ') : ''}; izguba ${m.loss} % možnosti za zmago. Razloži, zakaj je odigrana poteza slabša, kaj doseže boljša in kateri vzorec naj si zapomni. Drži se podane variante.`)); }
       catch (err) { $ai.textContent = err.message; } }
@@ -605,6 +669,7 @@ function render() {
   });
   if (keepY) scrollTo(0, keepY); else if (name !== 'danes' || !keepY) scrollTo(0, 0);
 }
+applyTheme();
 addEventListener('hashchange', render);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 // ko se vrneš iz Lichessa v aplikacijo, se številke osvežijo same

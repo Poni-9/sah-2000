@@ -11,6 +11,7 @@ Aplikacija: https://poni-9.github.io/sah-2000/
 - **Naloge** se rešujejo na Lichessu (brezplačno, brez omejitve). Gumb v lekciji odpre pravo temo.
 - **Analiza** teče v brskalniku s Stockfishem: v zadnji partiji poišče tri poteze, kjer si izgubil največ, in ti jih pokaže kot naloge. Shranijo se v zavihek Napake.
 - **Prilagajanje**: z Lichess žetonom (pravica `puzzle:read`) taktične lekcije izberejo temo, kjer ti gre najslabše. Iz zadnjih 30 partij aplikacija pokaže najslabšo otvoritev in delež porazov na čas.
+- **Pregled partije**: začetni povzetek (natančnost obeh, poteze po razredih), nato plošča z imeni, urami, pojedenimi figurami in navpično oceno. Tvoje napake se odprejo kot naloga: klikneš figuro in polje, računalnik oceni potezo; na voljo sta namig in rešitev. Najboljša poteza z žrtvijo figure dobi oznako »Sijajna«. V »Kaj če« lahko računalnik odgovarja sam. Tema plošče, zvok, kopiranje FEN/PGN in tipke so v nastavitvah pregleda.
 - **Ponavljanje napak**: pravilno rešena napaka iz tvoje partije pride spet čez 1, 3, 7, 21 in 60 dni, napačna že jutri. Lekcija dneva te najprej pošlje na napake, ki so na vrsti.
 - **Dejanski tempo**: aplikacija si vsak dan zapiše rating iz profila in po 28 dneh pokaže točke na mesec ter kdaj bi pri tem tempu prišel do 2000.
 - **AI** (neobvezno, Gemini ključ): razlaga posamezne napake in tedenski pregled iz statistike.

@@ -26,9 +26,10 @@ export function makeBoard(el, { fen, orientation }) {
   });
 }
 // Postavi pozicijo; `move` = funkcija(orig, dest), če sme uporabnik potegniti potezo.
-export function show(cg, fen, { last, shapes = [], move } = {}) {
+export function show(cg, fen, { last, shapes = [], move, tint } = {}) {
   cg.set({
     fen, turnColor: turn(fen), lastMove: last || undefined, check: inCheck(fen),
+    highlight: { lastMove: true, check: true, custom: new Map(tint && last ? [[last[0], 'c-' + tint], [last[1], 'c-' + tint]] : []) },
     movable: { free: false, color: move ? turn(fen) : undefined, dests: move ? dests(fen) : new Map(), showDests: true, events: { after: move || (() => {}) } },
   });
   cg.setAutoShapes(shapes);
@@ -40,4 +41,31 @@ export function lineFens(fen, sans) {
   const c = new Chess(fen), out = [];
   for (const s of sans || []) { try { const m = c.move(s); out.push({ fen: c.fen(), last: [m.from, m.to], san: m.san }); } catch (e) { break; } }
   return out;
+}
+export const circle = (sq, brush) => ({ orig: sq, brush });
+const VAL = { p: 1, n: 3, b: 3, r: 5, q: 9 };
+// Žrtev: figura (ne kmet) po potezi stoji tam, kjer jo nasprotnik lahko vzame z manj vredno figuro ali je nebranjena, in sama ni vzela skoraj enako vrednega.
+export function isSacrifice(fenBefore, uci) {
+  try {
+    const c = new Chess(fenBefore), mv = c.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] || undefined });
+    if (!mv || mv.piece === 'p' || mv.piece === 'k' || mv.promotion || c.isGameOver()) return false;
+    const v = VAL[mv.piece], got = mv.captured ? VAL[mv.captured] : 0; if (v - got < 2) return false;
+    const caps = c.moves({ verbose: true }).filter(x => x.to === mv.to && x.captured); if (!caps.length) return false;
+    const cheapest = Math.min(...caps.map(x => VAL[x.piece] || 10));
+    return cheapest < v || c.attackers(mv.to, mv.color).length === 0;
+  } catch (e) { return false; }
+}
+// Pojedene figure in razlika v materialu: { w: [figure, ki jih je vzel beli], b: [...], diff: beli − črni }.
+export function material(fen) {
+  const init = { q: 1, r: 2, b: 2, n: 2, p: 8 }, cnt = { w: {}, b: {} };
+  for (const ch of fen.split(' ')[0]) { const t = ch.toLowerCase(); if (init[t] != null) { const col = ch === t ? 'b' : 'w'; cnt[col][t] = (cnt[col][t] || 0) + 1; } }
+  const lost = col => Object.keys(init).flatMap(t => Array(Math.max(0, init[t] - (cnt[col][t] || 0))).fill(t));
+  const sum = col => Object.keys(init).reduce((a, t) => a + (cnt[col][t] || 0) * VAL[t], 0);
+  return { w: lost('b'), b: lost('w'), diff: sum('w') - sum('b') };
+}
+// Preostali čas na uri po vsaki potezi (sekunde), če ga PGN ima.
+export function clocks(pgn, n) {
+  const out = [], re = /\[%clk (\d+):(\d+):(\d+(?:\.\d+)?)\]/g; let m;
+  while ((m = re.exec(pgn || ''))) out.push(+m[1] * 3600 + +m[2] * 60 + +m[3]);
+  return out.length >= n ? out.slice(0, n) : null;
 }
