@@ -103,3 +103,25 @@ code{font-size:13px}
 .coach ul{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:4px;font-size:15px}
 
 .game{border-left:6px solid var(--sq-d)}
+
+/* zgoščen pogled */
+nav{flex-wrap:nowrap;overflow-x:auto;gap:2px;padding:6px 10px}
+nav .brand{font-size:15px;white-space:nowrap;padding-right:6px}
+nav a{padding:8px 9px;white-space:nowrap}
+@media (max-width:430px){nav .brand{display:none} nav a{flex:1;text-align:center}}
+.top{gap:8px} .top .date{font-size:13px}
+h1{font-size:26px}
+details.fold{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:0 14px}
+details.fold>summary{cursor:pointer;padding:12px 0;font-weight:600;color:var(--ink)}
+details.fold[open]{padding-bottom:14px;display:flex;flex-direction:column;gap:10px}
+.coach details.fold{border:0;padding:0;background:transparent}
+.coach details.fold>summary{padding:4px 0;font-weight:500;color:var(--muted);font-size:14px}
+.statline{font-size:15px;font-variant-numeric:tabular-nums}
+.statline b.bad{color:var(--bad)} .statline b.good{color:var(--ok)} .statline b.mid{color:var(--accent)}
+.gamecard{display:flex;flex-direction:column;gap:2px;text-decoration:none;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-left:6px solid var(--sq-d);border-radius:10px;padding:10px 14px}
+.gamecard.win{border-left-color:var(--ok)} .gamecard.loss{border-left-color:var(--bad)}
+.gamecard span{font-size:15px;color:var(--muted)} .gamecard i{font-style:normal;color:var(--accent);font-weight:600;font-size:15px}
+.blocks.one{grid-template-columns:1fr}
+.block.game.win{border-left-color:var(--ok)} .block.game.loss{border-left-color:var(--bad)}
+.gp{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
+button:disabled{opacity:.5;cursor:default}
