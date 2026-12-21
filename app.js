@@ -34,6 +34,8 @@ async function refresh() {
   if (li) jobs.push(D.lichessToday(li).then(t => { live.today = t; }).catch(() => {}));
   if (S.liToken) jobs.push(D.lichessWeakThemes(S.liToken).then(w => { live.weak = w.filter(x => P.THEMES[x.key]); }).catch(() => {}));
   await Promise.all(jobs);
+  // en zapis ratinga na dan (samo iz profila, ne ročno vpisan): iz tega se računa dejanski tempo
+  if (live.profile && (live.profile.rapid || live.profile.blitz)) { const iso = todayIso(), r = rating(); S.hist = (S.hist || []).filter(x => x.iso !== iso).concat({ iso, r }).slice(-800); save(); }
   live.loading = false; render();
 }
 
@@ -71,6 +73,7 @@ function viewToday() {
       ${live.error ? `<p class="err">${esc(live.error)}</p>` : ''}
       ${!S.user ? `<p class="note">Vpiši uporabniško ime v <a href="#nastavitve">Nastavitvah</a>, da se lekcije prilagodijo tvojemu ratingu in partijam.</p>` : ''}
     </header>
+    ${(() => { const n = P.dueMistakes(S.mistakes, iso).length; return n ? `<p class="note" id="dueNote">Najprej 5 minut: <a href="#napake">ponovi ${n} ${n === 1 ? 'svojo napako' : n === 2 ? 'svoji napaki' : n < 5 ? 'svoje napake' : 'svojih napak'}</a>, ki ${n === 1 ? 'je' : n === 2 ? 'sta' : n < 5 ? 'so' : 'je'} danes na vrsti. Lastne napake se ponavljajo v partijah, zato to prinese največ.</p>` : ''; })()}
     <ol class="blocks">${day.blocks.map(blockHtml).join('')}</ol>
     <div class="actions"><button type="button" class="go ok" id="doneNext">Opravljeno, daj naslednjo lekcijo</button><button type="button" class="go second" id="skipNext">Druga lekcija (brez štetja)</button></div>
     <p class="auto">Lekcij na dan ni omejenih. Vsaka naslednja ima drugo temo. Čas zgoraj lahko spremeniš za vsako posebej.</p>${auto}
@@ -107,6 +110,10 @@ function viewProgress() {
       ${st.timeoutPct >= 25 ? `<p class="note">Več kot četrtino porazov izgubiš na čas. Igraj daljši tempo (z dodatkom) in v otvoritvi ne porabi več kot 2 minuti.</p>` : ''}
       <div class="actions"><button class="go second" id="aiReview" type="button">AI pregled tedna</button></div><div id="aiOut" class="ai"></div>
     </section>` : ''}
+    ${(() => { const p = P.ratingPace(S.hist, todayIso()); if (!p.n) return `<section class="panel" id="pace"><h2>Tvoj dejanski tempo</h2><p>Še ni podatkov. Vpiši uporabniško ime v Nastavitvah: aplikacija si potem vsak dan zapiše rating in po 4 tednih pokaže, kako hitro res napreduješ.</p></section>`;
+      const sign = v => (v > 0 ? '+' : '') + v;
+      return `<section class="panel" id="pace"><h2>Tvoj dejanski tempo</h2><div class="chips"><span class="chip">Začetek <b>${p.start}</b> (${p.startIso})</span><span class="chip">Zdaj <b>${p.now}</b></span><span class="chip">Sprememba <b>${sign(p.change)}</b> v ${p.days} dneh</span>${p.change30 != null ? `<span class="chip">Zadnjih 30 dni <b>${sign(p.change30)}</b></span>` : ''}</div>
+        <p>${p.reached ? 'Cilj 2000 je dosežen.' : p.perMonth == null ? `Tempo bo izračunan po 28 dneh podatkov (zdaj ${p.days}). Prej bi bil rezultat naključen.` : p.perMonth > 0 ? `Tempo: <b>${sign(p.perMonth)} točk na mesec</b>. Pri tem tempu je 2000 čez približno <b>${p.months} mesecev</b> (${p.eta}). Z višjim ratingom gre počasneje, zato bo v resnici trajalo dlje.` : `Tempo: <b>${sign(p.perMonth)} točk na mesec</b>. Rating ne raste. Poglej zavihek Napake in najslabšo otvoritev zgoraj; brez analize svojih partij se to ne premakne.`}</p></section>`; })()}
     <section class="panel"><h2>Koliko časa za kakšen rezultat</h2>
       <table><thead><tr><th>Na dan</th><th>Realen doseg (Lichess rapid)</th></tr></thead><tbody>${rows.map(x => `<tr><td>${x[0]} min</td><td>${x[1]}</td></tr>`).join('')}</tbody></table>
       <small>To so ocene, ne meritve. Privzeto je 45 min na dan, pri vsaki lekciji pa lahko izbereš, koliko časa imaš.</small>
@@ -114,10 +121,10 @@ function viewProgress() {
 }
 
 function viewMistakes() {
-  const list = S.mistakes.slice().sort((a, b) => (a.seen || 0) - (b.seen || 0));
-  return `<header class="top"><h1>Moje napake</h1><p>Pozicije iz tvojih partij, kjer si izgubil največ. Vsako reši še enkrat: tapni figuro in nato polje.</p></header>
+  const due = P.dueMistakes(S.mistakes, todayIso()), later = S.mistakes.length - due.length, list = due;
+  return `<header class="top"><h1>Moje napake</h1><p>Pozicije iz tvojih partij, kjer si izgubil največ. Danes na vrsti: <b>${due.length}</b>${later ? `, ${later} pride kasneje` : ''}. Pravilno rešena pride spet čez 1, 3, 7, 21 in 60 dni; napačna že jutri.</p></header>
     ${list.length ? `<ol class="blocks">${list.map(m => `<li class="block kA"><div class="row"><h2>${m.moveNo}. poteza, odigral si ${esc(m.played)}</h2><span class="min">−${m.loss} %</span></div>
-      <div class="puzzle" data-id="${esc(m.id)}"></div></li>`).join('')}</ol>` : `<p class="note">Tu še ni ničesar. Napake se dodajo, ko v sobotni lekciji analiziraš partijo.</p>`}
+      <div class="puzzle" data-id="${esc(m.id)}"></div></li>`).join('')}</ol>` : `<p class="note">${S.mistakes.length ? 'Za danes si vse ponovil. Naslednje pridejo po razmiku.' : 'Tu še ni ničesar. Napake se dodajo, ko v sobotni lekciji analiziraš partijo.'}</p>`}
     <section class="panel"><h2>Analiziraj partijo zdaj</h2><div id="analyzer"></div></section>`;
 }
 
@@ -167,9 +174,10 @@ async function mountPuzzle(el, m, onSolved) {
       ${S.gemKey ? '<button type="button" class="go second" data-a="ai">AI razlaga</button>' : ''}</div><div class="ai"></div>`;
   };
   draw();
+  let missed = false;
   el.addEventListener('click', async e => {
     const sq = e.target.closest('.sq')?.dataset.sq, a = e.target.closest('[data-a]')?.dataset.a;
-    if (a === 'show') { shown = true; draw(`Najboljša poteza: <b>${esc(m.best)}</b>. Zapiši si v eni povedi, zakaj je nisi videl.`); return; }
+    if (a === 'show') { shown = true; if (!missed) { missed = true; Object.assign(m, P.mistakeAnswered(m, false, todayIso())); save(); } draw(`Najboljša poteza: <b>${esc(m.best)}</b>. Zapiši si v eni povedi, zakaj je nisi videl. Pozicija pride spet jutri.`); return; }
     if (a === 'ai') {
       const out = el.querySelector('.ai'); out.textContent = 'AI razmišlja…';
       try {
@@ -180,8 +188,8 @@ async function mountPuzzle(el, m, onSolved) {
     if (!sq || shown) return;
     if (!from) { from = sq; draw(); return; }
     const uci = from + sq; from = null;
-    if (uci === m.bestUci.slice(0, 4)) { shown = true; draw(`Pravilno: <b>${esc(m.best)}</b>.`); m.seen = Date.now(); m.ok = (m.ok || 0) + 1; save(); if (onSolved) onSolved(); }
-    else draw('To ni najboljša poteza. Poskusi še enkrat ali pokaži rešitev.');
+    if (uci === m.bestUci.slice(0, 4)) { shown = true; if (!missed) Object.assign(m, P.mistakeAnswered(m, true, todayIso())); m.seen = Date.now(); save(); draw(`Pravilno: <b>${esc(m.best)}</b>. ${missed ? 'Ker ni šlo v prvo, pride spet jutri.' : `Spet pride ${m.due}.`}`); if (onSolved) onSolved(); }
+    else { if (!missed) { missed = true; Object.assign(m, P.mistakeAnswered(m, false, todayIso())); save(); } draw('To ni najboljša poteza. Poskusi še enkrat ali pokaži rešitev.'); }
   });
 }
 

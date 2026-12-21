@@ -257,3 +257,32 @@ export function weekOverview(iso, phaseId, minutes, ctx) {
   }
   return out;
 }
+
+
+// ---------- ponavljanje lastnih napak v razmikih ----------
+// Napaka, ki jo rešiš pravilno, pride spet čez 1, 3, 7, 21 in 60 dni; napačen poskus jo vrne na jutri.
+export const REPEAT_DAYS = [1, 3, 7, 21, 60];
+const addDaysIso = (iso, n) => new Date(parseIso(iso) + n * 86400000).toISOString().slice(0, 10);
+export function mistakeDue(m, iso) { return !m.due || m.due <= iso; }
+export function mistakeAnswered(m, correct, iso) {
+  const lvl = correct ? Math.min((m.lvl || 0) + 1, REPEAT_DAYS.length) : 0;
+  return { ...m, lvl, due: addDaysIso(iso, correct ? REPEAT_DAYS[lvl - 1] : 1), tries: (m.tries || 0) + 1, ok: (m.ok || 0) + (correct ? 1 : 0) };
+}
+export function dueMistakes(list, iso) { return (list || []).filter(m => mistakeDue(m, iso)).sort((a, b) => (a.due || '') < (b.due || '') ? -1 : 1); }
+
+// ---------- tempo ratinga ----------
+// hist: [{ iso, r }] en zapis na dan. Tempo se računa šele po 28 dneh podatkov; prej bi bil šum.
+export function ratingPace(hist, iso, goal = GOAL) {
+  const h = (hist || []).filter(x => x && x.iso && +x.r > 0).sort((a, b) => (a.iso < b.iso ? -1 : 1));
+  if (!h.length) return { n: 0 };
+  const first = h[0], last = h[h.length - 1], days = Math.round((parseIso(last.iso) - parseIso(first.iso)) / 86400000);
+  const out = { n: h.length, start: first.r, startIso: first.iso, now: last.r, days, change: last.r - first.r };
+  const ago = addDaysIso(iso, -30), ref = [...h].reverse().find(x => x.iso <= ago);
+  if (ref && ref.iso >= addDaysIso(iso, -45)) out.change30 = last.r - ref.r; // samo če je zapis res star približno mesec
+  if (days >= 28) {
+    out.perMonth = Math.round((out.change / days) * 30);
+    if (last.r >= goal) out.reached = true;
+    else if (out.perMonth > 0) { out.months = Math.ceil((goal - last.r) / out.perMonth); out.eta = addDaysIso(last.iso, Math.round(((goal - last.r) / out.perMonth) * 30)).slice(0, 7); }
+  }
+  return out;
+}

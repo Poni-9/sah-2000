@@ -9,3 +9,17 @@ for (const ph of [1,2,3,4,5]) for (const m of [10,20,30,45,60,90]) for (const k 
 }
 for (const ph of [1,2,3,4,5]) { for (const k of [...P.PHASE_THEMES[ph], ...P.CALC_THEMES[ph], ...P.ENDGAMES[ph].map(e=>e[2])]) if (!P.THEMES[k]) throw new Error('manjka tema ' + k); }
 console.log('ok', n, P.phaseFor(1500,'lichess').id, P.phaseFor(650,'chesscom').id, P.buildDay('2026-12-21',1,20,{}).title, '|', P.isoInLjubljana());
+
+{ // ponavljanje napak in tempo ratinga
+  const eq = (a, b, m) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(m + ': ' + JSON.stringify(a)); };
+  let m = { id: 'x' }; if (!P.mistakeDue(m, '2026-12-21')) throw new Error('nova napaka mora biti na vrsti');
+  m = P.mistakeAnswered(m, true, '2026-12-21'); eq([m.lvl, m.due], [1, '2026-12-22'], 'prva pravilna → jutri');
+  m = P.mistakeAnswered(m, true, '2026-12-22'); eq([m.lvl, m.due], [2, '2026-12-25'], 'druga → čez 3 dni');
+  m = P.mistakeAnswered(m, false, '2026-12-25'); eq([m.lvl, m.due, m.tries, m.ok], [0, '2026-12-26', 3, 2], 'napačno → nazaj na jutri');
+  eq(P.dueMistakes([{ id: 'a', due: '2026-12-30' }, { id: 'b', due: '2026-12-20' }, { id: 'c' }], '2026-12-21').map(x => x.id), ['c', 'b'], 'na vrsti');
+  eq(P.ratingPace([], '2026-12-21'), { n: 0 }, 'brez podatkov');
+  const p1 = P.ratingPace([{ iso: '2026-12-21', r: 800 }, { iso: '2027-01-05', r: 830 }], '2027-01-05'); if (p1.perMonth != null || p1.change !== 30) throw new Error('pod 28 dni ni tempa');
+  const p2 = P.ratingPace([{ iso: '2026-12-21', r: 800 }, { iso: '2027-02-19', r: 900 }], '2027-02-19'); eq([p2.perMonth, p2.months, p2.eta, p2.change30 == null], [50, 22, '2028-12', true], 'tempo 50 na mesec');
+  const p3 = P.ratingPace([{ iso: '2026-12-21', r: 900 }, { iso: '2027-02-19', r: 880 }], '2027-02-19'); if (p3.months != null || p3.perMonth >= 0) throw new Error('padec: brez napovedi');
+  console.log('ok ponavljanje in tempo');
+}
