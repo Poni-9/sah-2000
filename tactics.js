@@ -18,16 +18,19 @@ export async function fetchPuzzle({ angle, id, token, difficulty }) {
 // pick() vrne { angle | id, label }; onResult(pz, firstTry) vrne besedilo o napredku (HTML)
 export async function mountTactics(el, o) {
   const B = await import('./board.js');
-  let pz = null, k = 0, fen = '', failed = false, done = false, busy = false, next = null, req = null, count = 0;
-  el.innerHTML = `<div class="tachead"><b class="tt"></b><span class="tr"></span></div><div class="cgb"></div><p class="msg"></p><p class="tprog"></p>
+  let pz = null, k = 0, fen = '', failed = false, done = false, busy = false, next = null, req = null, count = 0, autoT = null;
+  const stopAuto = () => { if (autoT) { clearTimeout(autoT); autoT = null; el.querySelector('.tbar')?.classList.remove('run'); } };
+  el.innerHTML = `<div class="tachead"><b class="tt"></b><span class="tr"></span></div><div class="cgb"></div><p class="msg"></p><div class="tbar"><i></i></div><p class="tprog"></p>
     <div class="actions pzact"><button type="button" class="go" data-t="next" hidden>Naslednja naloga</button><button type="button" class="go second" data-t="hint">Namig</button><button type="button" class="go second" data-t="show">Rešitev</button><button type="button" class="go second" data-t="why">Zakaj?</button></div><div class="ai"></div>`;
   const cg = B.makeBoard(el.querySelector('.cgb'), { fen: new Chess().fen(), orientation: 'white' });
   const $ = q => el.querySelector(q), say = h => { $('.msg').innerHTML = h; };
   if (o.softSwap) o.softSwap($('.msg'), $('.ai'), $('.tprog'));
   const preload = () => { req = o.pick(count + 1); next = fetchPuzzle({ ...req, token: o.token, difficulty: o.difficulty }).catch(e => ({ error: e })); };
   const sanLine = () => { const c = new Chess(pz.fen), out = []; for (const u of pz.sol) { try { out.push(c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }).san); } catch (e) { break; } } return out; };
-  const finish = first => { done = true; $('[data-t="next"]').hidden = false; $('[data-t="hint"]').hidden = true; $('[data-t="show"]').hidden = true;
-    const prog = o.onResult ? o.onResult(pz, first, cur.label) : ''; $('.tprog').innerHTML = prog || ''; };
+  const finish = (first, auto) => { done = true; $('[data-t="next"]').hidden = false; $('[data-t="hint"]').hidden = true; $('[data-t="show"]').hidden = true;
+    const prog = o.onResult ? o.onResult(pz, first, cur.label) : ''; $('.tprog').innerHTML = prog || '';
+    // rešeno s potezo: naslednja naloga pride sama (po ogledu rešitve ne, da jo lahko pogledaš)
+    if (auto && o.autoNext !== false) { const ms = first ? 650 : 1300; const bar = $('.tbar'); bar.style.setProperty('--ms', ms + 'ms'); bar.classList.remove('run'); void bar.offsetWidth; bar.classList.add('run'); autoT = setTimeout(() => { autoT = null; bar.classList.remove('run'); if (el.isConnected && done) load(); }, ms); } };
   let cur = null;
   const onMove = async (orig, dest) => {
     if (busy || done) return; busy = true;
@@ -37,7 +40,7 @@ export async function mountTactics(el, o) {
     if (!ok) { failed = true; B.show(cg, c.fen(), { last: [orig, dest], shapes: [B.badge(dest, '✗', '#c8342b')] }); o.feedback?.($('.cgb'), false); o.tick?.('bad'); say('<span class="cls blunder">Ni prava poteza.</span> Poskusi še enkrat. Naloga se ne šteje več kot rešena v prvo.');
       setTimeout(() => { if (el.isConnected && !done) B.show(cg, fen, { last: lastMv, move: onMove }); busy = false; }, 800); return; }
     fen = c.fen(); lastMv = [orig, dest]; o.tick?.(!!mv.captured);
-    if (k + 1 >= pz.sol.length || c.isGameOver()) { B.show(cg, fen, { last: lastMv, shapes: [B.badge(dest, '✓', '#2e9e5b')] }); o.feedback?.($('.cgb'), true); o.tick?.('good'); say(`<span class="cls best">${failed ? 'Rešeno, a ne v prvo.' : 'Pravilno, v prvo.'}</span>`); busy = false; finish(!failed); return; }
+    if (k + 1 >= pz.sol.length || c.isGameOver()) { B.show(cg, fen, { last: lastMv, shapes: [B.badge(dest, '✓', '#2e9e5b')] }); o.feedback?.($('.cgb'), true); o.tick?.('good'); say(`<span class="cls best">${failed ? 'Rešeno, a ne v prvo.' : 'Pravilno, v prvo.'}</span>`); busy = false; finish(!failed, true); return; }
     B.show(cg, fen, { last: lastMv, shapes: [B.badge(dest, '✓', '#2e9e5b')] }); say('<span class="cls best">Pravilno.</span> Nasprotnik odgovori, potem si spet ti.');
     await new Promise(r => setTimeout(r, 550)); if (!el.isConnected) return;
     const r = pz.sol[k + 1], c2 = new Chess(fen), m2 = c2.move({ from: r.slice(0, 2), to: r.slice(2, 4), promotion: r[4] }); fen = c2.fen(); lastMv = [m2.from, m2.to]; k += 2; o.tick?.(!!m2.captured);
@@ -45,7 +48,7 @@ export async function mountTactics(el, o) {
   };
   let lastMv;
   const load = async () => {
-    done = false; failed = false; k = 0; busy = true; $('.ai').textContent = ''; $('.tprog').textContent = ''; $('[data-t="next"]').hidden = true; $('[data-t="hint"]').hidden = false; $('[data-t="show"]').hidden = false; say('Nalagam nalogo…');
+    stopAuto(); done = false; failed = false; k = 0; busy = true; $('.ai').textContent = ''; $('[data-t="next"]').hidden = true; $('[data-t="hint"]').hidden = false; $('[data-t="show"]').hidden = false; say('Nalagam nalogo…');
     if (!next) preload(); const got = await next, r = req; next = null;
     if (!el.isConnected) return;
     if (got.error) { say(`<span class="cls blunder">${o.esc(got.error.message || 'Napaka pri nalaganju.')}</span> Preveri povezavo. <button type="button" class="mini" data-t="retry">Poskusi znova</button>`); busy = false; return; }
@@ -61,7 +64,7 @@ export async function mountTactics(el, o) {
     else if (!pz) return;
     else if (t === 'hint' && !done) { failed = true; B.show(cg, fen, { last: lastMv, shapes: [B.badge(pz.sol[k].slice(0, 2), '?', '#3b82f6')], move: onMove }); say('Namig: premakni označeno figuro. Naloga se ne šteje več kot rešena v prvo.'); }
     else if (t === 'show' && !done) { failed = true; const u = pz.sol[k]; B.show(cg, fen, { last: lastMv, shapes: [B.arrow(u, 'green')] }); say(`Rešitev: <b>${o.esc(sanLine().join(' '))}</b>. Zelena puščica je poteza v tej poziciji.`); finish(false); }
-    else if (t === 'why') { if (!done) failed = true; const X = await import('./explain.js'), line = sanLine(), why = X.whyBest(pz.fen, pz.sol[0], line);
+    else if (t === 'why') { stopAuto(); if (!done) failed = true; const X = await import('./explain.js'), line = sanLine(), why = X.whyBest(pz.fen, pz.sol[0], line);
       $('.ai').innerHTML = `<b>Zakaj ${o.esc(line[0] || '')}</b><ul>${why.map(x => `<li>${o.esc(x)}</li>`).join('')}</ul><small>N skakač, B lovec, R trdnjava, Q dama, K kralj, x jemanje. <a href="https://lichess.org/training/${o.esc(pz.id)}" target="_blank" rel="noopener">Ista naloga na Lichessu</a></small>`; }
   });
   load();

@@ -441,3 +441,5 @@ body:has(.tac[data-on]) .dock,body:has(.optrain) .dock{position:static;margin-to
 
 .olb{text-decoration:none;text-align:left;color:var(--ink)} .olb b{text-decoration:underline;text-underline-offset:3px} .olrun{display:flex;flex-direction:column;gap:8px} .olrun .msg{min-height:3.6em;margin:0}
 body:has(.olrun) .dock{position:static}
+
+.tbar{height:3px;border-radius:2px;background:transparent;overflow:hidden} .tbar i{display:block;height:100%;width:0;background:var(--accent)} .tbar.run i{animation:tbar var(--ms,1100ms) linear forwards} @keyframes tbar{from{width:0}to{width:100%}}

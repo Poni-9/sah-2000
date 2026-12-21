@@ -5,7 +5,7 @@ import { toast, cache, relDay, fmtTc, lineChart, bars, heat, fmtClock } from './
 import * as X from './extra.js';
 import * as OP from './openings.js';
 
-const VERSION = '2026.12.21-13';
+const VERSION = '2026.12.21-14';
 
 const KEY = 'sah2000';
 const $ = s => document.querySelector(s);
@@ -969,7 +969,9 @@ function render() {
   document.querySelectorAll('.optrain').forEach(el => import('./optrain.js').then(O => O.mountOpening(el, { rating: rating(), esc, tick, onDone: (ok, cast) => { S.op = S.op || { pass: 0, n: 0 }; S.op.n++; const good = ok >= 9 && cast; if (good) S.op.pass++; save(); return `<b>${good ? 'Šteje.' : 'Ne šteje (rabiš 9 od 10 in rokado).'}</b> Opravljeno ${S.op.pass} od 5.`; } })));
   wireGames();
   document.querySelectorAll('details[data-fold]').forEach(d => d.addEventListener('toggle', () => { if (d.open) folds.add(d.dataset.fold); else folds.delete(d.dataset.fold); }));
-  document.querySelectorAll('.puzzle[data-id]').forEach(el => { const m = S.mistakes.find(x => x.id === el.dataset.id); if (m) { if (lastView === 'napake') mz.t0 = Date.now(); mountPuzzle(el, m, first => { S.pday = S.pday || {}; S.pday[todayIso()] = pdayN(todayIso()) + 1; save(); if (lastView === 'napake') { mz.seen++; mz.solved[m.id] = 1; if (first) { mz.first++; mz.run++; mz.bestRun = Math.max(mz.bestRun, mz.run); } else { mz.run = 0; if (!mz.missed.includes(m.id)) mz.missed.push(m.id); } if (mz.t0) mz.times.push(Math.round((Date.now() - mz.t0) / 1000)); } }); } });
+  document.querySelectorAll('.puzzle[data-id]').forEach(el => { const m = S.mistakes.find(x => x.id === el.dataset.id); if (m) { if (lastView === 'napake') mz.t0 = Date.now(); mountPuzzle(el, m, first => { S.pday = S.pday || {}; S.pday[todayIso()] = pdayN(todayIso()) + 1; save(); if (lastView === 'napake') { mz.seen++; mz.solved[m.id] = 1; if (first) { mz.first++; mz.run++; mz.bestRun = Math.max(mz.bestRun, mz.run); } else { mz.run = 0; if (!mz.missed.includes(m.id)) mz.missed.push(m.id); } if (mz.t0) mz.times.push(Math.round((Date.now() - mz.t0) / 1000));
+        // rešeno: naslednja pozicija pride sama
+        const at = mz.idx; setTimeout(() => { if (lastView === 'napake' && mz.idx === at && location.hash === '#napake' && !document.querySelector('.puzzle .ai')?.textContent) $('[data-mz="next"]')?.click(); }, first ? 700 : 1400); } }); } });
   // Danes
   const next = counted => { const iso = todayIso(), before = { done: S.done[iso], cur: S.cur }; if (counted) S.done[iso] = doneCount(iso) + 1; S.cur = { iso, k: curK() + 1 }; timer = null; save(); render(); scrollTo(0, 0); stagger('.colmain > *', 30, 0);
     if (counted) { vib(20); toast('Lekcija zabeležena.', { action: 'Razveljavi', onAction: () => { if (before.done === undefined) delete S.done[iso]; else S.done[iso] = before.done; S.cur = before.cur; save(); render(); } }); } };
