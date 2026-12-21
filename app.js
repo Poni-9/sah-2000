@@ -1,6 +1,5 @@
 import * as P from './plan.js';
 import * as D from './data.js';
-import { VAPID_PUBLIC } from './config.js';
 
 const KEY = 'sah2000';
 const $ = s => document.querySelector(s);
@@ -210,18 +209,31 @@ function mountAnalyzer(el) {
 }
 
 /* ---------- obvestila ---------- */
+const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 function b64ToBytes(s) { const p = '='.repeat((4 - s.length % 4) % 4), raw = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(raw, c => c.charCodeAt(0)); }
+// Vsaka naprava si ustvari svoj par ključev za obvestila. Zasebni del gre samo v kodo, ki jo uporabnik shrani kot skrivnost v repu.
+async function deviceKeys() {
+  if (S.vapid?.publicKey && S.vapid?.privateKey) return S.vapid;
+  const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign']);
+  const pub = await crypto.subtle.exportKey('raw', kp.publicKey), jwk = await crypto.subtle.exportKey('jwk', kp.privateKey);
+  S.vapid = { publicKey: b64u(pub), privateKey: jwk.d }; save();
+  return S.vapid;
+}
 async function enablePush() {
   const out = $('#pushOut');
   try {
     if (!('serviceWorker' in navigator) || !('PushManager' in window)) throw new Error('Ta brskalnik ne podpira obvestil. Na iPhonu aplikacijo najprej dodaj na domači zaslon in jo odpri od tam.');
     const perm = await Notification.requestPermission();
     if (perm !== 'granted') throw new Error('Obvestila niso dovoljena. Dovoli jih v nastavitvah brskalnika za to stran.');
-    const reg = await navigator.serviceWorker.ready;
-    const sub = await reg.pushManager.getSubscription() || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(VAPID_PUBLIC) });
-    out.innerHTML = `<p class="how">Obvestila so vklopljena. Še zadnji korak: spodnjo kodo kopiraj in jo pošlji Claudu (ali jo dodaj v GitHub repo kot skrivnost <b>PUSH_SUBS</b>). Brez tega strežnik ne ve, kam poslati obvestilo.</p>
+    const reg = await navigator.serviceWorker.ready, keys = await deviceKeys();
+    let sub = await reg.pushManager.getSubscription();
+    if (sub && b64u(sub.options.applicationServerKey || new ArrayBuffer(0)) !== keys.publicKey) { await sub.unsubscribe(); sub = null; }
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(keys.publicKey) });
+    out.innerHTML = `<p class="how">Obvestila so na tej napravi dovoljena. Še zadnji korak, enkrat za vedno:</p>
+      <ol class="steps"><li>Pritisni <b>Kopiraj kodo</b>.</li><li>Odpri <a href="https://github.com/Poni-9/sah-2000/settings/secrets/actions/new" target="_blank" rel="noopener">novo skrivnost v GitHub repu</a>.</li><li>Name: <b>PUSH_SUBS</b>, v Secret prilepi kodo, pritisni Add secret.</li></ol>
+      <p class="how">Za drugo napravo (npr. računalnik) tam ponovi isto in obe kodi zapiši kot seznam: <code>[koda1, koda2]</code>. Kode ne objavljaj, z njo se da tej napravi pošiljati obvestila.</p>
       <textarea id="subCode" rows="5" readonly></textarea><div class="actions"><button type="button" class="go second" id="subCopy">Kopiraj kodo</button></div>`;
-    $('#subCode').value = JSON.stringify(sub);
+    $('#subCode').value = JSON.stringify({ sub, vapid: keys });
     $('#subCopy').addEventListener('click', async () => { try { await navigator.clipboard.writeText($('#subCode').value); $('#subCopy').textContent = 'Kopirano'; } catch (e) { $('#subCode').select(); } });
   } catch (err) { out.innerHTML = `<p class="err">${esc(err.message)}</p>`; }
 }

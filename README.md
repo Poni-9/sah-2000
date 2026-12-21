@@ -16,10 +16,9 @@ Aplikacija: https://poni-9.github.io/sah-2000/
 
 ## Nastavitev obvestil
 
-1. Skrivnost `VAPID_PRIVATE` v repu (zasebni ključ za push).
-2. V aplikaciji: Nastavitve → Vklopi obvestila → kopiraj kodo.
-3. Skrivnost `PUSH_SUBS` v repu: JSON seznam kod vseh naprav, npr. `[{...telefon...},{...računalnik...}]`.
-4. V `config.json` vpiši platformo in uporabniško ime, da obvestilo pozna tvojo fazo.
+1. V aplikaciji: Nastavitve → Vklopi obvestila → Kopiraj kodo. Naprava si sama ustvari par ključev, koda vsebuje naslov naprave in zasebni ključ.
+2. V repu dodaj skrivnost `PUSH_SUBS` (Settings → Secrets and variables → Actions) in vanjo prilepi kodo. Za več naprav zapiši seznam: `[koda1, koda2]`.
+3. V `config.json` vpiši platformo in uporabniško ime, da obvestilo pozna tvojo fazo.
 
 ## Podatki
 

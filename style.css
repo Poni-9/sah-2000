@@ -81,3 +81,6 @@ details[open]{display:flex;flex-direction:column;gap:8px}
 .sq.sel{box-shadow:inset 0 0 0 4px var(--accent)} .sq.best{box-shadow:inset 0 0 0 4px var(--ok)}
 .wp{color:#fff;text-shadow:0 0 2px #000,0 0 2px #000,0 1px 1px #000}
 .bp{color:#111;text-shadow:0 0 1px #fff}
+
+.steps{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:4px;font-size:15px}
+code{font-size:13px}

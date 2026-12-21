@@ -24,10 +24,12 @@ const minutes = cfg.minutes === 'auto' ? P.autoMinutes(iso) : +cfg.minutes;
 const day = P.buildDay(iso, P.phaseFor(rating, cfg.platform).id, minutes, { platform: cfg.platform });
 const payload = JSON.stringify({ title: `Šah danes: ${day.title}`, body: `${day.minutes} min. ${day.blocks[0].text}`, url: cfg.appUrl });
 
-webpush.setVapidDetails(process.env.VAPID_SUBJECT || 'https://github.com/Poni-9/sah-2000', process.env.VAPID_PUBLIC, process.env.VAPID_PRIVATE);
 let ok = 0;
-for (const s of list) {
-  try { await webpush.sendNotification(s, payload, { TTL: 12 * 3600 }); ok++; }
-  catch (e) { console.log(`Naprava ni dosegljiva (${e.statusCode || e.message}).`); }
+for (const it of list) {
+  try {
+    if (!it?.sub?.endpoint || !it?.vapid?.privateKey) throw new Error('nepopolna koda naprave');
+    await webpush.sendNotification(it.sub, payload, { TTL: 12 * 3600, vapidDetails: { subject: 'https://github.com/Poni-9/sah-2000', publicKey: it.vapid.publicKey, privateKey: it.vapid.privateKey } });
+    ok++;
+  } catch (e) { console.log(`Naprava ni dosegljiva (${e.statusCode || e.message}).`); }
 }
 console.log(`${iso}: ${day.title}, poslano ${ok} od ${list.length}.`);
