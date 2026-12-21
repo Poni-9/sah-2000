@@ -5,7 +5,7 @@ import { toast, cache, relDay, fmtTc, lineChart, bars, heat, fmtClock } from './
 import * as X from './extra.js';
 import * as OP from './openings.js';
 
-const VERSION = '2026.12.21-17';
+const VERSION = '2026.12.22-1';
 
 const KEY = 'sah2000';
 const $ = s => document.querySelector(s);
@@ -101,7 +101,7 @@ function blockHtml(b, i) {
     extra = `<p class="note">Iz tvojih zadnjih partij: najslabše ti gre <b>${esc(o.name)}</b> (${o.score} % točk v ${o.n} partijah). Danes poglej najprej to.</p>`;
   }
   if (b.analyzer) extra = `<div id="analyzer"></div>`;
-  const tacBtn = b.theme && P.THEMES[b.theme] ? `<button type="button" class="go" data-tac="${esc(b.theme)}">Reši naloge</button>` : b.trainer === 'opening' ? `<button type="button" class="go" data-optrain>Vadi prvih 10 potez</button>` : '';
+  const tacBtn = b.theme && P.THEMES[b.theme] ? `<button type="button" class="go" data-tac="${esc(b.theme)}">Reši naloge</button>` : b.trainer === 'opening' ? `<button type="button" class="go" data-optrain>Vadi prvih 10 potez</button>` : b.ol ? `<button type="button" class="go" data-ol="${esc(b.ol)}">Nauči se trik</button>` : '';
   if (b.path) extra += `<p class="note pathl">${pathLine(pathNow())}</p>`;
   const links = (b.links || []).map((l, j) => `<a class="${tacBtn ? 'lnk2' : 'go' + (j ? ' second' : '')}" href="${esc(l[0])}" ${l[0][0] === '#' ? '' : 'target="_blank" rel="noopener"'}>${esc(l[1])}</a>`).join('');
   const key = timerKey(b, i), on = timer && timer.key === key && timer.run;
@@ -192,9 +192,10 @@ function withPath(day, mins) {
   // otvoritev: dokler je ne obvladaš, pred vsako partijo 5 minut vadnice prvih 10 potez
   const gi = blocks.findIndex(b => /^Partija/.test(b.title)), op = S.op || { pass: 0, n: 0 };
   if (gi >= 0 && op.pass < 5 && !blocks.some(b => b.trainer) && blocks[gi].min >= 15) { blocks[gi].min -= 5;
-    blocks.splice(gi, 0, { kind: 'O', min: 5, title: 'Otvoritev: prvih 10 potez', text: 'Kmet v center, skakača in lovca ven, rokada.', how: 'Šteje 9 ali 10 potez po načelih in rokada; po 5 opravljenih ta blok izgine. Dame ne vodi ven, iste figure ne premikaj dvakrat. Odigraj prvih 10 potez proti računalniku. Po vsaki potezi dobiš oceno. Enkrat z belimi, enkrat s črnimi, potem pojdi igrat partijo in naredi isto.', note: `Opravljeno ${op.pass} od 5.`, links: [['#otvoritve', 'Šola otvoritev: mati in pasti']], trainer: 'opening' }); }
-  else if (gi >= 0 && olNext() >= 0 && !blocks.some(b => b.trainer) && blocks[gi].min >= 15) { const l = OP.LINES[olNext()]; blocks[gi].min -= 5;
-    blocks.splice(gi, 0, { kind: 'O', min: 5, title: `Otvoritev: ${l[1]}`, text: l[3], how: 'Odigraj linijo z vodenjem, potem iz glave. V partiji jo uporabi, če nasprotnik gre v to smer.', note: '', links: [['#otvoritve', 'Odpri v šoli otvoritev']] }); }
+    blocks.splice(gi, 0, { kind: 'O', min: 5, title: 'Otvoritev: prvih 10 potez', text: 'Kmet v center, skakača in lovca ven, rokada.', how: 'Šteje 9 ali 10 potez po načelih in rokada; po 5 opravljenih ta blok izgine. Dame ne vodi ven, iste figure ne premikaj dvakrat. Odigraj prvih 10 potez proti računalniku. Po vsaki potezi dobiš oceno. Enkrat z belimi, enkrat s črnimi, potem pojdi igrat partijo in naredi isto.', note: `Opravljeno ${op.pass} od 5.`, links: [['#otvoritve', 'Vsi triki']], trainer: 'opening' }); }
+  // trik dneva: zapadla ponovitev ali naslednja nova linija, en na dan
+  const ol = OP.nextLine(olProg(), todayIso()), gj = blocks.findIndex(b => /^Partija/.test(b.title)), big = blocks.slice().sort((a, b) => b.min - a.min)[0];
+  if (ol && blocks.length && mins >= 20 && big.min >= 15 && (S.olDay !== todayIso() || OP.isDue(olProg()[ol[0]], todayIso()))) { big.min -= 5; blocks.splice(gj >= 0 ? gj : 1, 0, { kind: 'O', min: 5, title: `${OP.isDue(olProg()[ol[0]], todayIso()) ? 'Ponovi' : 'Trik dneva'}: ${ol[1]}`, text: ol[3], how: 'Poglej, odigraj z vodenjem, potem iz glave. V partiji ga uporabi, če gre nasprotnik v to smer.', note: '', links: [['#otvoritve', 'Vsi triki']], ol: ol[0] }); }
   return { ...day, title, blocks };
 }
 function pathHtml() {
@@ -240,7 +241,7 @@ function viewToday() {
       ${gameCardHtml()}
       ${cont ? `<a class="gamecard ${cont.result}" href="#partije" data-cont="${esc(cont.url)}"><b>Nadaljuj pregled: ${esc(cont.oppName)}</b><span>Zadnjič odprta partija, ki je nisi pregledal do konca.</span><i>Odpri ›</i></a>` : ''}
       ${S.mistakes.length ? `<div class="actions"><button type="button" class="go second" data-quick="5">Vadi 5 pozicij iz svojih partij</button></div>` : ''}
-      <a class="gamecard" href="#otvoritve"><b>Šola otvoritev</b><span>Hitri mati, pasti in postavitve. Naučenih ${OP.LINES.filter(l => ((S.ol || {})[l[0]]?.clean || 0) >= OP.CLEAN_NEED).length} od ${OP.LINES.length}.</span><i>Odpri ›</i></a>
+      <a class="gamecard" href="#otvoritve"><b>Triki in otvoritve</b><span>Triki ${olDone(OP.TRICKS)} od ${OP.TRICKS.length}, otvoritve ${olDone(OP.LINES)} od ${OP.LINES.length}.</span><i>Odpri ›</i></a>
       ${coachHtml()}
       ${focus ? `<p class="focus"><b>Fokus danes:</b> ${esc(focus)}</p>` : ''}
       <p class="tip"><b>Načelo dneva:</b> ${esc(X.tipFor(iso))}</p>
@@ -986,23 +987,30 @@ async function enablePush() {
 }
 
 /* ---------- ogrodje ---------- */
-let olOpen = null;
-const olNext = () => OP.LINES.findIndex(l => ((S.ol || {})[l[0]]?.clean || 0) < OP.CLEAN_NEED);
+let olTab = 'tr';
+const olProg = () => S.ol || {};
+const olDone = list => list.filter(l => (olProg()[l[0]]?.clean || 0) >= OP.CLEAN_NEED).length;
 function viewOpenings() {
-  const pr = S.ol || {}, nx = olNext(), done = OP.LINES.filter(l => (pr[l[0]]?.clean || 0) >= OP.CLEAN_NEED).length;
-  if (olOpen) { const l = OP.LINES.find(x => x[0] === olOpen); if (l) return `<header class="top"><h1>Šola otvoritev</h1><p><a href="#otvoritve" data-olback>‹ Nazaj na seznam</a></p></header><section class="panel"><div class="olrun" data-line="${esc(l[0])}"></div></section>`; }
-  return `<header class="top"><h1>Šola otvoritev</h1>
-      <p>Hitri mati, pasti in dve zdravi postavitvi. Po vrsti: vsako linijo najprej odigraš z vodenjem, potem iz glave. Naučena je, ko jo ${OP.CLEAN_NEED}-krat odigraš iz glave brez napake.</p>
-      <div class="chips"><span class="chip">Naučenih <b>${done} od ${OP.LINES.length}</b></span></div></header>
-    <section class="panel"><ol class="path">${OP.LINES.map((l, k) => { const c = pr[l[0]]?.clean || 0, open = OP.unlocked(pr, k), st = c >= OP.CLEAN_NEED ? 'done' : !open ? 'lock' : k === nx ? 'now' : '';
-      return `<li class="${st}">${open ? `<button type="button" class="lnk olb" data-ol="${esc(l[0])}"><b>${k + 1}. ${esc(l[1])}</b></button>` : `<b>${k + 1}. ${esc(l[1])}</b>`}<span>${l[2] === 'w' ? 'beli' : 'črni'} · ${!open ? 'zaklenjeno' : `${Math.min(c, OP.CLEAN_NEED)} od ${OP.CLEAN_NEED}`}</span><small>${esc(l[3])}</small></li>`; }).join('')}</ol>
-      <small>Naslednja linija se odpre, ko prejšnjo enkrat odigraš iz glave brez napake.</small></section>
-    <section class="panel"><h2>Kaj od tega zares rabiš</h2><p class="how">Hitri mati in pasti delujejo samo, če nasprotnik naredi točno določeno napako. Naučiš se jih predvsem zato, da ne padeš vanje. Partije ti bosta dobivali italijanska postavitev z belimi in mirna obramba s črnimi, skupaj s taktiko iz poti.</p></section>`;
+  const pr = olProg(), iso = todayIso(), list = olTab === 'tr' ? OP.TRICKS : OP.LINES, nx = OP.nextLine(pr, iso), due = OP.ORDER.filter(l => OP.isDue(pr[l[0]], iso));
+  return `<header class="top"><h1>Triki in otvoritve</h1>
+      <div class="pick" role="group" aria-label="Kaj se učiš"><button type="button" data-oltab="tr" aria-pressed="${olTab === 'tr'}">Triki in pasti ${olDone(OP.TRICKS)}/${OP.TRICKS.length}</button><button type="button" data-oltab="li" aria-pressed="${olTab !== 'tr'}">Otvoritve ${olDone(OP.LINES)}/${OP.LINES.length}</button></div></header>
+    ${due.length ? `<section class="panel"><h2>Danes ponovi (${due.length})</h2><div class="actions">${due.slice(0, 4).map(l => `<button type="button" class="go second" data-ol="${esc(l[0])}">${esc(l[1])}</button>`).join('')}</div></section>` : nx ? `<div class="actions"><button type="button" class="go" data-ol="${esc(nx[0])}">Naslednji na vrsti: ${esc(nx[1])}</button></div>` : ''}
+    <ol class="path olist">${list.map((l, k) => { const p = pr[l[0]], c = p?.clean || 0, st = c >= OP.CLEAN_NEED ? 'done' : nx && nx[0] === l[0] ? 'now' : '', r = OP.riskOf(l);
+      return `<li class="${st}"><button type="button" class="olb" data-ol="${esc(l[0])}"><b>${k + 1}. ${esc(l[1])}</b><span>${l[2] === 'w' ? 'beli' : 'črni'} · ${Math.min(c, OP.CLEAN_NEED)} od ${OP.CLEAN_NEED}</span><small>${esc(l[3])}${r ? ` <i class="accb ${r[1] === 'ok' ? 'hi' : r[1]}">${r[0]}</i>` : ''}${p?.due ? ` · spet ${p.due <= iso ? 'danes' : esc(p.due.slice(8) + '. ' + p.due.slice(5, 7) + '.')}` : ''}</small></button></li>`; }).join('')}</ol>
+    ${fold('olhow', 'Kako si jih zapomniš', `<ol class="steps"><li><b>Poglej:</b> linija se odigra sama, z razlago vsake tvoje poteze.</li><li><b>Vodeno:</b> odigraš jo sam po zeleni puščici.</li><li><b>Iz glave:</b> brez pomoči. Čista ponovitev šteje enkrat na dan.</li><li><b>Ponovitve:</b> pride sama nazaj čez 1, 3, 7, 21 in 60 dni. Naučena je po ${OP.CLEAN_NEED} čistih dneh.</li></ol><p class="how">En nov trik na dan je dovolj. Pet na dan pomeni, da čez en teden ne znaš nobenega.</p>`)}
+    ${fold('olneed', 'Kdaj triki delujejo', `<p class="how">Samo če nasprotnik naredi točno določeno napako. Pri vsakem piše, kako stojiš, če je ne naredi: »zdravo«, »tvegano« ali »samo presenečenje«. Naučiš se jih tudi zato, da sam ne padeš vanje.</p>`)}`;
+}
+function openLine(id) {
+  const l = OP.byId(id); if (!l) return; const el = openSheet(l[1], 'olrun'); el.dataset.line = id;
+  OP.mountLine(el, l, { esc, tick, feedback, softSwap, prog: olProg()[id],
+    onSeen: () => { S.ol = S.ol || {}; S.ol[id] = S.ol[id] || { clean: 0, n: 0 }; S.ol[id].seen = 1; save(); },
+    onDone: clean => { S.ol = S.ol || {}; const r = OP.record(S.ol[id], clean, todayIso()); S.ol[id] = r.p; if (r.counted) { S.olDay = todayIso(); } save(); const c = r.p.clean;
+      return clean ? (r.counted ? `Šteje: <b>${Math.min(c, OP.CLEAN_NEED)} od ${OP.CLEAN_NEED}</b> čistih dni.${c >= OP.CLEAN_NEED ? ' Naučeno.' : ''} Spet pride ${esc(r.p.due.slice(8) + '. ' + r.p.due.slice(5, 7) + '.')}` : 'Danes je že štelo. Ponovi jutri, takrat se utrdi.') : 'Ne šteje, ker ni bilo brez napake. Pritisni Znova.'; } });
 }
 const foldRest = (html, keep, key) => { let n = 0; return html.replace(/<section class="panel"><h2>([\s\S]*?)<\/h2>([\s\S]*?)<\/section>/g, (all, t, inner) => (++n <= keep ? all : fold(`${key}-${t.replace(/[^a-zA-Z]/g, '').slice(0, 14)}`, t, inner))); };
 const VIEWS = { otvoritve: viewOpenings, danes: viewToday, partije: viewGames, napredek: () => foldRest(viewProgress(), 3, 'pr'), napake: viewMistakes, nastavitve: viewSettings };
 let lastView = '';
-const busyView = () => { if (document.querySelector('#sheet')) return true; const v = location.hash.slice(1); if ((v === 'danes' || v === '') && document.querySelector('.optrain .oplog li, .tac cg-board')) return true; if (v === 'otvoritve' && document.querySelector('.olrun cg-board')) return true; return (v === 'partije' && !!document.querySelector('.gp cg-board')) || (v === 'napake' && !!document.querySelector('.puzzle cg-board')); };
+const busyView = () => { if (document.querySelector('#sheet')) return true; const v = location.hash.slice(1); if ((v === 'danes' || v === '') && document.querySelector('.optrain .oplog li, .tac cg-board')) return true; return (v === 'partije' && !!document.querySelector('.gp cg-board')) || (v === 'napake' && !!document.querySelector('.puzzle cg-board')); };
 const scrollPos = {};
 function render() {
   const name = VIEWS[location.hash.slice(1)] ? location.hash.slice(1) : 'danes';
@@ -1025,11 +1033,8 @@ function render() {
   const next = counted => { const iso = todayIso(), before = { done: S.done[iso], cur: S.cur }; if (counted) S.done[iso] = doneCount(iso) + 1; S.cur = { iso, k: curK() + 1 }; timer = null; save(); render(); scrollTo(0, 0); stagger('.colmain > *', 30, 0);
     if (counted) { vib(20); toast('Lekcija zabeležena.', { action: 'Razveljavi', onAction: () => { if (before.done === undefined) delete S.done[iso]; else S.done[iso] = before.done; S.cur = before.cur; save(); render(); } }); } };
   $('#doneNext')?.addEventListener('click', () => next(true));
-  document.querySelectorAll('[data-ol]').forEach(b => b.addEventListener('click', () => { olOpen = b.dataset.ol; render(); scrollTo(0, 0); stagger('#view > *', 28, 0); }));
-  document.querySelector('[data-olback]')?.addEventListener('click', e => { e.preventDefault(); olOpen = null; render(); stagger('#view > *', -28, 0); });
-  document.querySelectorAll('.olrun').forEach(el => { const l = OP.LINES.find(x => x[0] === el.dataset.line); OP.mountLine(el, l, { esc, tick, feedback, softSwap, prog: (S.ol || {})[l[0]],
-    onDone: clean => { S.ol = S.ol || {}; const p = S.ol[l[0]] = S.ol[l[0]] || { clean: 0, n: 0 }; p.n++; if (clean) p.clean++; save(); const k = OP.LINES.indexOf(l), nx = OP.LINES[k + 1];
-      return `Iz glave brez napake: <b>${Math.min(p.clean, OP.CLEAN_NEED)} od ${OP.CLEAN_NEED}</b>.${clean && p.clean === 1 && nx ? ` Odprla se je naslednja linija: <b>${esc(nx[1])}</b>.` : ''}${p.clean >= OP.CLEAN_NEED ? ' Linija je naučena.' : ' Pritisni Znova.'}`; } }); });
+  document.querySelectorAll('[data-ol]').forEach(b => b.addEventListener('click', () => { if (b.closest('.block')) startClock(b); openLine(b.dataset.ol); }));
+  document.querySelectorAll('[data-oltab]').forEach(b => b.addEventListener('click', () => { olTab = b.dataset.oltab; render(); stagger('.olist > li', 0, 8); }));
   document.querySelectorAll('[data-tac]').forEach(b => b.addEventListener('click', async () => {
     startClock(b); const main = b.dataset.tac, box = openSheet(`Taktika: ${P.THEMES[main]?.[0] || ''}`, 'tac');
     const T = await import('./tactics.js'), onPath = P.PATH.some(p => p[0] === main);
