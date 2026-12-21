@@ -17,7 +17,7 @@ export function toUci(fen, orig, dest) {
 
 export function makeBoard(el, { fen, orientation }) {
   return Chessground(el, {
-    fen, orientation, coordinates: true, turnColor: turn(fen),
+    fen, orientation, coordinates: globalThis.SAH_COORDS !== false, turnColor: turn(fen),
     animation: { enabled: true, duration: 220 },
     highlight: { lastMove: true, check: true },
     movable: { free: false, color: undefined, dests: new Map(), showDests: true },

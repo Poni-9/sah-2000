@@ -140,9 +140,9 @@ export const STRATEGY = {
 };
 
 export const OPENINGS = {
-  1: [['Načela otvoritve', 'Kmet v center, razvij skakače in lovce, rokiraj do 10. poteze, iste figure ne premikaj dvakrat, dame ne vodi zgodaj ven.', [[`${L}/training/opening`, 'Taktika v otvoritvi'], [yt('chess opening principles for beginners'), 'Video: načela']]]],
+  1: [['Načela otvoritve', 'Kmet v center, razvij skakače in lovce, rokiraj do 10. poteze, iste figure ne premikaj dvakrat, dame ne vodi zgodaj ven.', [[yt('chess opening principles for beginners'), 'Video: načela otvoritve']], 'opening']],
   2: [
-    ['Načela otvoritve', 'Kmet v center, razvij skakače in lovce, rokiraj do 10. poteze, iste figure ne premikaj dvakrat, dame ne vodi zgodaj ven.', [[`${L}/training/opening`, 'Taktika v otvoritvi'], [yt('chess opening principles'), 'Video: načela']]],
+    ['Načela otvoritve', 'Kmet v center, razvij skakače in lovce, rokiraj do 10. poteze, iste figure ne premikaj dvakrat, dame ne vodi zgodaj ven.', [[yt('chess opening principles'), 'Video: načela otvoritve']], 'opening'],
     ['Beli: italijanska igra', '1.e4 e5 2.Sf3 Sc6 3.Lc4. Ideja: hiter razvoj, rokada, c3 in d4. Nauči se idej, ne dolgih variant.', [[`${L}/opening/Italian_Game`, 'Italijanska na Lichessu'], [yt('italian game chess opening ideas'), 'Video: ideje']]],
   ],
   3: [
@@ -231,7 +231,7 @@ export function buildDay(iso, phaseId, minutes, ctx = {}, k = 0) {
   } else if (type === 'O') {
     const list = OPENINGS[phaseId], o = list[n % list.length];
     title = `Otvoritve: ${o[0]}`;
-    blocks.push({ kind: 'O', min: main, title, text: o[1], how: 'Uči se ideje in tipične načrte. Variant na pamet ne rabiš več kot 6–8 potez.', links: o[2], usesOpeningStats: true });
+    blocks.push({ kind: 'O', min: main, title, text: o[1], how: 'Uči se ideje in tipične načrte. Variant na pamet ne rabiš več kot 6–8 potez.', links: o[2], usesOpeningStats: true, trainer: o[3] });
   } else if (type === 'P') {
     title = `Partija ${tc}`;
     blocks.push({ kind: 'P', min: minutes, title, text: `Ena partija ${tc} na ${playName}. Brez hitenja.`,
