@@ -488,3 +488,12 @@ button.chip{cursor:pointer;color:var(--ink);font:inherit;font-size:14px}
 .block.stepm{padding:10px 14px;border-left-color:var(--line);cursor:pointer} .block.stepm h2{font-size:16px;font-weight:600} .block.stepm .min{white-space:nowrap;font-size:13.5px;color:var(--muted)} .block.isdone{opacity:.7;cursor:default}
 .lesdone{border-color:var(--accent)} .lesdone p{margin:0} .tprog [data-shdone]{width:100%;margin:4px 0 8px}
 .tprog:has([data-shdone])~.pzact [data-t="next"]{background:var(--soft);color:var(--ink);box-shadow:none}
+
+/* črke in številke stojijo v svojem polju (prej so bile zamaknjene za en stolpec) */
+.cgb .cg-wrap coords,.cgb coords{opacity:.9;font-size:10px;font-weight:700;line-height:1}
+.cgb coords.ranks,.cgb coords.ranks.black{top:0;left:2px;width:12px}
+.cgb coords.ranks coord{transform:none;padding-top:2px;flex:1 1 0}
+.cgb coords.files,.cgb coords.files.black{left:0;bottom:2px;height:10px;text-align:right;text-transform:lowercase}
+.cgb coords.files coord{padding-right:3px;flex:1 1 0;min-width:0}
+.cgb .orientation-white .ranks :nth-child(odd),.cgb .orientation-black .ranks :nth-child(even),.cgb.orientation-white .ranks :nth-child(odd),.cgb.orientation-black .ranks :nth-child(even){color:rgba(255,255,255,.95)}
+.cgb .orientation-white .ranks :nth-child(even),.cgb .orientation-black .ranks :nth-child(odd),.cgb.orientation-white .ranks :nth-child(even),.cgb.orientation-black .ranks :nth-child(odd){color:rgba(60,84,50,.95)}

@@ -5,7 +5,7 @@ import { toast, cache, relDay, fmtTc, lineChart, bars, heat, fmtClock } from './
 import * as X from './extra.js';
 import * as OP from './openings.js';
 
-const VERSION = '2026.12.22-2';
+const VERSION = '2026.12.22-3';
 
 const KEY = 'sah2000';
 const $ = s => document.querySelector(s);
@@ -16,6 +16,8 @@ const SHORT = { T: 'Takt.', R: 'Račun.', K: 'Konč.', S: 'Strat.', O: 'Otv.', P
 const S = Object.assign({ platform: 'chesscom', user: '', liUser: '', liToken: '', manualRating: 800, minutes: 45, gemKey: '', gemModel: 'gemini-3.5-flash', done: {}, mistakes: [], notes: {} }, load());
 function load() { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } }
 if (S.minutes === 'auto' || !+S.minutes) S.minutes = 45;
+// Stara različica je lahko isto nalogo dala večkrat zapored in s tem prehitro zaključila prvo stopnjo: ta stopnja se ponovi enkrat, s pravimi nalogami.
+if (!S.pzSeen) { S.pzSeen = []; if (S.path?.idx === 1 && (S.path.round || 1) === 1) { S.path.idx = 0; S.path.hist = {}; } }
 function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* brez shrambe aplikacija še vedno dela */ } }
 
 const live = { profile: null, games: [], stats: null, weak: [], today: null, days: [], pz: null, error: '', loading: true, at: 0 };
@@ -1075,22 +1077,20 @@ function render() {
   document.querySelectorAll('[data-oltab]').forEach(b => b.addEventListener('click', () => { olTab = b.dataset.oltab; render(); stagger('.olist > li', 0, 8); }));
   document.querySelectorAll('[data-tac]').forEach(b => b.addEventListener('click', async () => {
     startClock(b); const main = b.dataset.tac, step = lesson().blocks[+b.closest('.block')?.dataset.bi], sk = step?.key; let reached = false; const box = openSheet(`Taktika: ${P.THEMES[main]?.[0] || ''}`, 'tac');
-    const T = await import('./tactics.js'), onPath = P.PATH.some(p => p[0] === main);
-    const pick = n => { // vsaka peta naloga: ponovitev zgrešene naloge ali že opravljene teme
-      const fails = (S.tacFail || []).filter(f => f.iso !== todayIso());
-      if (n % 5 === 0 && fails.length) { const f = fails[0]; return { id: f.id, label: P.THEMES[f.angle]?.[0] || 'Ponovitev' }; }
-      const i = pathNow(); if (onPath && n % 5 === 0 && i.idx > 0) { const key = P.PATH[Math.floor(Math.random() * i.idx)][0]; return { angle: key, label: P.THEMES[key][0], review: true }; }
-      const key = onPath ? i.key : main; return { angle: key, label: P.THEMES[key][0] }; };
-    let lastReq = {};
-    await T.mountTactics(box, { esc, tick, feedback, softSwap, token: S.liToken || '', difficulty: ['easiest', 'easier', 'normal', 'harder', 'hardest'][Math.min(4, (S.liToken ? 1 : 0) + pathNow().round - 1)],
+    // Ena vaja = ena tema. Naloge pridejo iz vgrajene zbirke, vsaka samo enkrat; težavnost sledi tebi.
+    const T = await import('./tactics.js'), Z = await import('./pzbank.js'), onPath = P.PATH.some(p => p[0] === main), label = P.THEMES[main][0];
+    S.pzSeen = S.pzSeen || []; S.pzT = S.pzT || {}; const seen = new Set(S.pzSeen), target = () => S.pzT[main] ?? Math.max(600, Math.min(1800, (rating() || 800) - 50 + 150 * (pathNow().round - 1)));
+    const pick = n => { const f = n % 5 === 0 && (S.tacFail || []).find(x => x.angle === main && x.iso !== todayIso()); return f ? { id: f.id, label } : { label }; };
+    await T.mountTactics(box, { esc, tick, feedback, softSwap, pick,
+      load: async r => { const list = await Z.bank(main); if (r.id) { const x = list.find(q => q.id === r.id); return x ? Z.toPuzzle(x, main) : T.fetchPuzzle({ id: r.id }); } const x = Z.choose(list, seen, target()); seen.delete(x.id); seen.add(x.id); return Z.toPuzzle(x, main); },
+      onShow: pz => { S.pzSeen = S.pzSeen.filter(id => id !== pz.id); S.pzSeen.push(pz.id); S.pzSeen = S.pzSeen.slice(-12000); save(); },
       stop: () => reached,
-      pick: n => (lastReq[n] = pick(n)),
-      onResult: (pz, first, label) => { const iso = todayIso(); S.tac = S.tac || {}; const d = S.tac[iso] = S.tac[iso] || { n: 0, ok: 0 }; d.n++; if (first) d.ok++;
-        const theme = Object.keys(P.THEMES).find(k => P.THEMES[k][0] === label) || main;
+      onResult: (pz, first) => { const iso = todayIso(); S.tac = S.tac || {}; const d = S.tac[iso] = S.tac[iso] || { n: 0, ok: 0 }; d.n++; if (first) d.ok++;
+        const theme = main; S.pzT[main] = Z.nextTarget(target(), first);
         S.tacFail = (S.tacFail || []).filter(f => f.id !== pz.id); if (!first) { S.tacFail.push({ id: pz.id, angle: theme, iso }); S.tacFail = S.tacFail.slice(-40); }
         S.path = S.path || {}; const r = P.pathRecord(S.path, theme, first); save(); let note = '', was = false; reached = false; if (sk) { was = stepState(step).done; stepAdd(sk); if (!was && stepState(step).done) { reached = true; note = stepDoneNote(sk); } }
         const pl = document.querySelector('.pathl'); if (pl) pl.innerHTML = pathLine(r.info);
-        return `${note}${note ? '<br>' : ''}${sk && !was ? `Korak: <b>${stepState(step).n} od ${step.goal}</b>. ` : ''}${r.advanced ? `<b class="cls best">Stopnja opravljena.</b> Naslednja tema: <b>${esc(P.THEMES[r.info.key][0])}</b>. ` : ''}Danes rešenih: ${d.n}, v prvo ${d.ok} (${Math.round(100 * d.ok / d.n)} %). ${onPath ? pathLine(r.info) : ''}`; } });
+        return `${note}${note ? '<br>' : ''}${sk && !was ? `Korak: <b>${stepState(step).n} od ${step.goal}</b>. ` : ''}${r.advanced ? `<b class="cls best">Stopnja opravljena.</b> Naslednja tema je <b>${esc(P.THEMES[r.info.key][0])}</b> in pride v naslednji vaji, tu ostaneš pri isti. ` : ''}Danes rešenih: ${d.n}, v prvo ${d.ok} (${Math.round(100 * d.ok / d.n)} %). ${onPath && r.info.key === main ? pathLine(r.info) : ''}`; } });
   }));
   $('#backMain')?.addEventListener('click', e => { e.preventDefault(); S.cur = { iso: todayIso(), k: 0 }; save(); render(); });
   document.querySelectorAll('.pick button[data-min]').forEach(b => b.addEventListener('click', () => { S.nowMin = +b.dataset.min; timer = null; save(); render(); stagger('.colmain > .block', 0, 8); }));

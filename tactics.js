@@ -1,4 +1,4 @@
-// Taktične naloge v aplikaciji: naloge pridejo iz Lichessove javne zbirke (API), rešuješ jih tukaj, na isti šahovnici.
+// Taktične naloge v aplikaciji. Naloge izbere klicatelj (o.load), privzeto iz vgrajene zbirke pzbank.js; Lichessov API je samo za stare ponovitve po id.
 import { Chess } from './vendor/chess.js';
 const API = 'https://lichess.org/api/puzzle';
 function normalize(j) {
@@ -25,7 +25,7 @@ export async function mountTactics(el, o) {
   const cg = B.makeBoard(el.querySelector('.cgb'), { fen: new Chess().fen(), orientation: 'white' });
   const $ = q => el.querySelector(q), say = h => { $('.msg').innerHTML = h; };
   if (o.softSwap) o.softSwap($('.msg'), $('.ai'), $('.tprog'));
-  const preload = () => { req = o.pick(count + 1); next = fetchPuzzle({ ...req, token: o.token, difficulty: o.difficulty }).catch(e => ({ error: e })); };
+  const preload = () => { req = o.pick(count + 1); next = o.load(req).catch(e => ({ error: e })); };
   const sanLine = () => { const c = new Chess(pz.fen), out = []; for (const u of pz.sol) { try { out.push(c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }).san); } catch (e) { break; } } return out; };
   const finish = (first, auto) => { done = true; $('[data-t="next"]').hidden = false; $('[data-t="hint"]').hidden = true; $('[data-t="show"]').hidden = true;
     const prog = o.onResult ? o.onResult(pz, first, cur.label) : ''; $('.tprog').innerHTML = prog || '';
@@ -52,9 +52,9 @@ export async function mountTactics(el, o) {
     if (!next) preload(); const got = await next, r = req; next = null;
     if (!el.isConnected) return;
     if (got.error) { say(`<span class="cls blunder">${o.esc(got.error.message || 'Napaka pri nalaganju.')}</span> Preveri povezavo. <button type="button" class="mini" data-t="retry">Poskusi znova</button>`); busy = false; return; }
-    pz = got; cur = r; count++; fen = pz.fen; lastMv = pz.last ? [pz.last.slice(0, 2), pz.last.slice(2, 4)] : undefined;
+    pz = got; cur = r; count++; o.onShow?.(pz); fen = pz.fen; lastMv = pz.last ? [pz.last.slice(0, 2), pz.last.slice(2, 4)] : undefined;
     const white = fen.split(' ')[1] === 'w'; cg.set({ orientation: white ? 'white' : 'black' });
-    $('.tt').textContent = `${cur.label}${cur.id ? ' (ponovitev)' : ''}`; $('.tr').textContent = `naloga ${count} · težavnost ${pz.rating}`;
+    $('.tt').textContent = `${cur.label}${cur.id ? ' (ponovitev zgrešene)' : ''}`; $('.tr').textContent = `naloga ${count} · težavnost ${pz.rating}`;
     B.show(cg, fen, { last: lastMv, move: onMove, jump: true }); say(`<b>${white ? 'Beli' : 'Črni'} na potezi.</b> ${pz.sol.length > 1 ? `Rešitev ima ${Math.ceil(pz.sol.length / 2)} ${Math.ceil(pz.sol.length / 2) === 2 ? 'tvoji potezi' : 'tvoje poteze'}.` : 'Ena poteza.'} Izračunaj v glavi do konca, šele potem premakni.`);
     busy = false; preload();
   };
