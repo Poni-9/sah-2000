@@ -29,6 +29,7 @@ const yt = q => 'https://www.youtube.com/results?search_query=' + encodeURICompo
 
 // Taktične teme. Ključ je ime teme na Lichessu (lichess.org/training/<ključ>).
 export const THEMES = {
+  mix: ['Mešana taktika', 'Naloge brez napovedane teme, kot v pravi partiji.', 'Najprej šahi, potem jemanja, potem grožnje.'],
   mateIn1: ['Mat v 1', 'Poišči vse šahe. Eden od njih je mat.', 'Nasprotnikov kralj nima prostih polj ali ga zapirajo lastne figure.'],
   mateIn2: ['Mat v 2', 'Prva poteza je skoraj vedno šah ali poteza, ki kralju vzame zadnje polje.', 'Kralj je stisnjen, ti imaš v napadu vsaj dve figuri.'],
   mateIn3: ['Mat v 3', 'Računaj samo prisilne poteze: šahi, jemanja, grožnje z matom.', 'Kralj brez kmečkega ščita in več tvojih figur v bližini.'],
@@ -289,7 +290,7 @@ export function ratingPace(hist, iso, goal = GOAL) {
 
 // ---------- Pot: taktika po vrsti, ena tema naenkrat ----------
 // Naslednja stopnja se odpre, ko v trenutni rešiš vsaj `need` nalog in jih je od zadnjih `need` v prvo pravilnih vsaj `pct` %.
-export const PATH_NEED = 20, PATH_PCT = 80;
+export const PATH_NEED = 10, PATH_PCT = 80, PATH_RUN = 6;
 export const PATH = [
   ['mateIn1', 'Najprej moraš videti mat, ko je na šahovnici. Brez tega dobljenih partij ne zaključiš.'],
   ['hangingPiece', 'Pod ratingom 1000 večino partij odloči figura, ki je zastonj. Najprej se nauči, da jo vidiš in vzameš.'],
@@ -307,13 +308,13 @@ export const PATH = [
 ];
 export function pathInfo(path) {
   const p = path || {}, idx = Math.min(p.idx || 0, PATH.length - 1), key = PATH[idx][0], h = (p.hist || {})[key] || [], last = h.slice(-PATH_NEED);
-  const ok = last.filter(Boolean).length, pct = last.length ? Math.round(100 * ok / last.length) : null;
-  return { idx, key, why: PATH[idx][1], total: PATH.length, solved: h.length, last: last.length, ok, pct, need: PATH_NEED, needOk: Math.ceil(PATH_NEED * PATH_PCT / 100), done: !!p.done };
+  const ok = last.filter(Boolean).length, pct = last.length ? Math.round(100 * ok / last.length) : null; let run = 0; for (let k = h.length - 1; k >= 0 && h[k]; k--) run++;
+  return { idx, key, why: PATH[idx][1], total: PATH.length, solved: h.length, last: last.length, ok, pct, run, round: p.round || 1, need: PATH_NEED, needOk: Math.ceil(PATH_NEED * PATH_PCT / 100) };
 }
-// Zapiše rezultat naloge; vrne { advanced, info }. `path` se spremeni na mestu.
+// Stopnja je opravljena pri 8 od zadnjih 10 v prvo ali pri 6 zapored v prvo. Po zadnji stopnji se začne nov krog s težjimi nalogami.
 export function pathRecord(path, theme, ok) {
   path.hist = path.hist || {}; (path.hist[theme] = path.hist[theme] || []).push(ok ? 1 : 0); if (path.hist[theme].length > 60) path.hist[theme] = path.hist[theme].slice(-60);
   const i = pathInfo(path); let advanced = false;
-  if (theme === i.key && i.last >= PATH_NEED && i.pct >= PATH_PCT) { if (i.idx < PATH.length - 1) { path.idx = i.idx + 1; advanced = true; } else if (!path.done) { path.done = true; advanced = true; } }
+  if (theme === i.key && ((i.last >= PATH_NEED && i.ok >= i.needOk) || i.run >= PATH_RUN)) { advanced = true; if (i.idx < PATH.length - 1) path.idx = i.idx + 1; else { path.round = i.round + 1; path.idx = 0; path.hist = {}; } }
   return { advanced, info: pathInfo(path) };
 }

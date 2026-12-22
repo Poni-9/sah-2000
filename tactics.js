@@ -30,7 +30,7 @@ export async function mountTactics(el, o) {
   const finish = (first, auto) => { done = true; $('[data-t="next"]').hidden = false; $('[data-t="hint"]').hidden = true; $('[data-t="show"]').hidden = true;
     const prog = o.onResult ? o.onResult(pz, first, cur.label) : ''; $('.tprog').innerHTML = prog || '';
     // rešeno s potezo: naslednja naloga pride sama (po ogledu rešitve ne, da jo lahko pogledaš)
-    if (auto && o.autoNext !== false) { const ms = first ? 650 : 1300; const bar = $('.tbar'); bar.style.setProperty('--ms', ms + 'ms'); bar.classList.remove('run'); void bar.offsetWidth; bar.classList.add('run'); autoT = setTimeout(() => { autoT = null; bar.classList.remove('run'); if (el.isConnected && done) load(); }, ms); } };
+    if (auto && o.autoNext !== false && !o.stop?.()) { const ms = first ? 650 : 1300; const bar = $('.tbar'); bar.style.setProperty('--ms', ms + 'ms'); bar.classList.remove('run'); void bar.offsetWidth; bar.classList.add('run'); autoT = setTimeout(() => { autoT = null; bar.classList.remove('run'); if (el.isConnected && done) load(); }, ms); } };
   let cur = null;
   const onMove = async (orig, dest) => {
     if (busy || done) return; busy = true;
