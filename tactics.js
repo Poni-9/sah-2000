@@ -30,7 +30,7 @@ export async function mountTactics(el, o) {
   const finish = (first, auto) => { done = true; $('[data-t="next"]').hidden = false; $('[data-t="hint"]').hidden = true; $('[data-t="show"]').hidden = true;
     const prog = o.onResult ? o.onResult(pz, first, cur.label) : ''; $('.tprog').innerHTML = prog || '';
     // rešeno s potezo: naslednja naloga pride sama (po ogledu rešitve ne, da jo lahko pogledaš)
-    if (auto && o.autoNext !== false && !o.stop?.()) { const ms = first ? 650 : 1300; const bar = $('.tbar'); bar.style.setProperty('--ms', ms + 'ms'); bar.classList.remove('run'); void bar.offsetWidth; bar.classList.add('run'); autoT = setTimeout(() => { autoT = null; bar.classList.remove('run'); if (el.isConnected && done) load(); }, ms); } };
+    if (auto && o.autoNext !== false && !o.stop?.()) { const ms = o.okMs || (first ? 650 : 1300); const bar = $('.tbar'); bar.style.setProperty('--ms', ms + 'ms'); bar.classList.remove('run'); void bar.offsetWidth; bar.classList.add('run'); autoT = setTimeout(() => { autoT = null; bar.classList.remove('run'); if (el.isConnected && done) load(); }, ms); } };
   let cur = null;
   const onMove = async (orig, dest) => {
     if (busy || done) return; busy = true;
@@ -54,7 +54,7 @@ export async function mountTactics(el, o) {
     if (got.error) { say(`<span class="cls blunder">${o.esc(got.error.message || 'Napaka pri nalaganju.')}</span> Preveri povezavo. <button type="button" class="mini" data-t="retry">Poskusi znova</button>`); busy = false; return; }
     pz = got; cur = r; count++; o.onShow?.(pz); fen = pz.fen; lastMv = pz.last ? [pz.last.slice(0, 2), pz.last.slice(2, 4)] : undefined;
     const white = fen.split(' ')[1] === 'w'; cg.set({ orientation: white ? 'white' : 'black' });
-    $('.tt').textContent = `${cur.label}${cur.id ? ' (ponovitev zgrešene)' : ''}`; $('.tr').textContent = `naloga ${count} · težavnost ${pz.rating}`;
+    $('.tt').textContent = `${cur.label}${cur.id ? ' (ponovitev zgrešene)' : ''}`; $('.tr').textContent = o.sub ? o.sub(pz, count) : `naloga ${count} · težavnost ${pz.rating}`;
     B.show(cg, fen, { last: lastMv, move: onMove, jump: true }); say(`<b>${white ? 'Beli' : 'Črni'} na potezi.</b> ${pz.sol.length > 1 ? `Rešitev ima ${Math.ceil(pz.sol.length / 2)} ${Math.ceil(pz.sol.length / 2) === 2 ? 'tvoji potezi' : 'tvoje poteze'}.` : 'Ena poteza.'} Izračunaj v glavi do konca, šele potem premakni.`);
     busy = false; preload();
   };
@@ -65,7 +65,7 @@ export async function mountTactics(el, o) {
     else if (t === 'hint' && !done) { failed = true; B.show(cg, fen, { last: lastMv, shapes: [B.badge(pz.sol[k].slice(0, 2), '?', '#3b82f6')], move: onMove }); say('Namig: premakni označeno figuro. Naloga se ne šteje več kot rešena v prvo.'); }
     else if (t === 'show' && !done) { failed = true; const u = pz.sol[k]; B.show(cg, fen, { last: lastMv, shapes: [B.arrow(u, 'green')] }); say(`Rešitev: <b>${o.esc(sanLine().join(' '))}</b>. Zelena puščica je poteza v tej poziciji.`); finish(false); }
     else if (t === 'why') { stopAuto(); if (!done) failed = true; const X = await import('./explain.js'), line = sanLine(), why = X.whyBest(pz.fen, pz.sol[0], line);
-      $('.ai').innerHTML = `<b>Zakaj ${o.esc(line[0] || '')}</b><ul>${why.map(x => `<li>${o.esc(x)}</li>`).join('')}</ul><small>N skakač, B lovec, R trdnjava, Q dama, K kralj, x jemanje. <a href="https://lichess.org/training/${o.esc(pz.id)}" target="_blank" rel="noopener">Ista naloga na Lichessu</a></small>`; }
+      $('.ai').innerHTML = `<b>Zakaj ${o.esc(line[0] || '')}</b><ul>${why.map(x => `<li>${o.esc(x)}</li>`).join('')}</ul><small>N skakač, B lovec, R trdnjava, Q dama, K kralj, x jemanje.${o.sub ? '' : ` <a href="https://lichess.org/training/${o.esc(pz.id)}" target="_blank" rel="noopener">Ista naloga na Lichessu</a>`}</small>`; }
   });
   load();
 }

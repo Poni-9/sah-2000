@@ -497,3 +497,7 @@ button.chip{cursor:pointer;color:var(--ink);font:inherit;font-size:14px}
 .cgb coords.files coord{padding-right:3px;flex:1 1 0;min-width:0}
 .cgb .orientation-white .ranks :nth-child(odd),.cgb .orientation-black .ranks :nth-child(even),.cgb.orientation-white .ranks :nth-child(odd),.cgb.orientation-black .ranks :nth-child(even){color:rgba(255,255,255,.95)}
 .cgb .orientation-white .ranks :nth-child(even),.cgb .orientation-black .ranks :nth-child(odd),.cgb.orientation-white .ranks :nth-child(even),.cgb.orientation-black .ranks :nth-child(odd){color:rgba(60,84,50,.95)}
+
+.olh{font-size:15px;margin:14px 0 6px;color:var(--muted)}
+.olist .olm b{font-weight:700;text-decoration:none}
+.olcol{margin:8px 0 0}
