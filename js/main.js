@@ -7,7 +7,7 @@ import * as G from './core/games.js';
 import { checkLesson, dueMist } from './core/plan.js';
 import * as today from './views/today.js';
 
-export const VERSION = '2026.12.23-1'; window.sahVersion = VERSION;
+export const VERSION = '2026.12.23-2'; window.sahVersion = VERSION;
 const TABS = [['danes', 'Danes', 'today'], ['vadba', 'Vadba', 'train'], ['igraj', 'Igraj', 'play'], ['partije', 'Partije', 'swords'], ['jaz', 'Jaz', 'me']];
 const V = { danes: today }, LOAD = { vadba: () => import('./views/train.js'), igraj: () => import('./views/play.js'), partije: () => import('./views/games.js'), jaz: () => import('./views/me.js') };
 let cur = 'danes';
@@ -22,11 +22,14 @@ on('look', applyLook); applyLook();
 
 // ---------- zavihki ----------
 const tabs = $('#tabs'), nav = $('nav');
-tabs.innerHTML = TABS.map(([id, name]) => `<section id="t-${id}" aria-label="${name}" hidden><div></div></section>`).join('');
-nav.innerHTML = TABS.map(([id, name, ic]) => `<button type="button" data-tab="${id}">${icon(ic)}<span>${name}</span></button>`).join('');
+const shell = h => TABS.map(([id, name]) => `<section id="t-${id}" aria-label="${name}"${h && id === 'danes' ? '' : ' hidden'}><div>${id === 'danes' ? h : ''}</div></section>`).join('');
+// index.html ob zagonu pokaže zadnji posnetek današnje strani; če je iz iste različice, ga samo osvežimo na mestu.
+if (window.__snap !== VERSION) { tabs.innerHTML = shell(''); nav.innerHTML = TABS.map(([id, name, ic]) => `<button type="button" data-tab="${id}">${icon(ic)}<span>${name}</span></button>`).join(''); }
+let snapT = 0; const snap = () => { clearTimeout(snapT); snapT = 0; const h = $('#t-danes>div').innerHTML; if (cur !== 'danes' || !h || window.__wiped) return; try { localStorage.setItem('sah3-snap', JSON.stringify({ v: VERSION, d: isoOf(), t: shell(h), n: nav.innerHTML })); } catch (e) { /* ni prostora */ } };
+document.addEventListener('visibilitychange', () => { if (document.hidden && snapT) snap(); });
 let raf = 0; const stale = new Set(TABS.map(t => t[0]));
 export function draw(all) { if (all !== false) for (const t of TABS) stale.add(t[0]); if (!raf) raf = requestAnimationFrame(() => { raf = 0; badges(); if (!pageOpen()) paint(cur); }); }
-function paint(id) { const v = V[id], box = $(`#t-${id}>div`); if (!v) return; const f = document.activeElement; if (f && box.contains(f) && /^(INPUT|TEXTAREA)$/.test(f.tagName) && f.type !== 'range') return; if (!stale.has(id)) return; stale.delete(id); const html = v.render(); if (box.__h === html) return;
+function paint(id) { const v = V[id], box = $(`#t-${id}>div`); if (!v) return; const f = document.activeElement; if (f && box.contains(f) && /^(INPUT|TEXTAREA)$/.test(f.tagName) && f.type !== 'range') return; if (!stale.has(id)) return; stale.delete(id); const html = v.render(); if (box.__h === html) return; if (id === 'danes' && !snapT) snapT = setTimeout(snap, 1500);
   // Ko se na zaslonu kaj doda ali odstrani, ostali deli na novo mesto zdrsijo in ne skočijo.
   const live = !S.calm && box.childElementCount && !$(`#t-${id}`).hidden, was = live ? new Map([...box.children].map(e => [e, e.getBoundingClientRect().top])) : null; morph(box, html); if (!was) return;
   for (const e of box.children) { const b = was.get(e); if (b == null) anim(e, [{ opacity: 0, transform: 'scale(.97)' }, { opacity: 1, transform: 'none' }], 240); else { const d = b - e.getBoundingClientRect().top; if (Math.abs(d) > 1) anim(e, [{ transform: `translateY(${d}px)` }, { transform: 'none' }], 260); } } }
@@ -87,7 +90,7 @@ const OLD = { napake: ['danes', 'mist'], napredek: ['jaz'], nastavitve: ['jaz', 
 (async () => {
   const h = location.hash.slice(1), o = OLD[h], start = o ? o[0] : TABS.some(t => t[0] === h) ? h : 'danes'; try { history.replaceState({ d: 0 }, '', location.pathname + location.search + (start === 'danes' ? '' : '#' + start)); } catch (e) { /* nič */ }
   if (start !== 'danes') { try { history.replaceState({ d: 0 }, '', location.pathname + location.search); history.pushState({ d: 0, t: start }, '', '#' + start); } catch (e) { /* nič */ } }
-  await Promise.race([G.boot(), new Promise(r => setTimeout(r, 400))]); await show(start, { push: false, quiet: true }); document.documentElement.classList.add('up'); await G.boot(); checkLesson(); draw(); G.refresh(true);
+  await Promise.race([G.boot(), new Promise(r => setTimeout(r, 400))]); await show(start, { push: false, quiet: true }); document.documentElement.classList.add('up'); if (window.__early) { document.removeEventListener('click', window.__early, true); if (window.__tap?.isConnected) window.__tap.click(); } await G.boot(); checkLesson(); draw(); G.refresh(true);
   if (o?.[1]) { const F = await import('./play/flow.js'); if (o[1] === 'mist') F.go('mist'); else if (o[1] === 'lines') F.go('trick', { list: 1 }); else if (o[1] === 'settings') (await import('./views/settings.js')).openSettings(); }
   const idle = window.requestIdleCallback || (f => setTimeout(f, 1200)); idle(async () => { for (const [k, f] of Object.entries(LOAD)) if (!V[k]) try { V[k] = await f(); } catch (e) { /* poskusi ob kliku */ } (await import('./play/flow.js')).preload(['tac', 'mist', 'trick', 'rep', 'play', 'review']); (await import('./core/engine.js')).warm(); });
 })();

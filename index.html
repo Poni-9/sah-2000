@@ -14,11 +14,13 @@
 <link rel="stylesheet" href="css/fig.css">
 <link rel="stylesheet" id="pcs" href="pieces/celtic.css">
 <script>try{var s=JSON.parse(localStorage.getItem('sah3')||localStorage.getItem('sah2000')||'{}'),h=document.documentElement;h.dataset.look=s.look||'dark';h.dataset.board=s.board||s.theme||'green';if(s.calm)h.dataset.calm='';if(s.pieces&&s.pieces!=='celtic')document.getElementById('pcs').href='pieces/'+s.pieces+'.css'}catch(e){}</script>
-<link rel="modulepreload" href="js/main.js">
+<!--PRE--><link rel="modulepreload" href="js/main.js"><link rel="modulepreload" href="js/core/store.js"><link rel="modulepreload" href="js/core/util.js"><link rel="modulepreload" href="js/core/icons.js"><link rel="modulepreload" href="js/core/ui.js"><link rel="modulepreload" href="js/core/games.js"><link rel="modulepreload" href="js/core/db.js"><link rel="modulepreload" href="js/core/net.js"><link rel="modulepreload" href="js/core/chessx.js"><link rel="modulepreload" href="vendor/chess.js"><link rel="modulepreload" href="js/core/review.js"><link rel="modulepreload" href="js/core/engine.js"><link rel="modulepreload" href="js/core/words.js"><link rel="modulepreload" href="js/core/ideas.js"><link rel="modulepreload" href="js/data/names.js"><link rel="modulepreload" href="js/core/plan.js"><link rel="modulepreload" href="js/data/themes.js"><link rel="modulepreload" href="js/data/lines.js"><link rel="modulepreload" href="js/data/tricks.js"><link rel="modulepreload" href="js/data/endgames.js"><link rel="modulepreload" href="js/data/lessons.js"><link rel="modulepreload" href="js/core/repertoire.js"><link rel="modulepreload" href="js/data/repertoire.js"><link rel="modulepreload" href="js/views/today.js"><link rel="modulepreload" href="js/play/flow.js"><link rel="modulepreload" href="js/core/coach.js"><link rel="modulepreload" href="js/data/tips.js"><link rel="modulepreload" href="js/views/rows.js"><!--/PRE-->
 </head>
 <body>
 <div id="app"><main id="tabs"></main><nav aria-label="Glavni meni"></nav></div>
+<script>/* Takoj pokaže današnjo stran, kakršna je bila ob zadnjem ogledu. Skripta jo nato osveži na mestu, zgodnji dotik pa se izvede, ko je pripravljena. */
+try{var q=JSON.parse(localStorage.getItem('sah3-snap')||'null'),d=new Date(),y=d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2);if(q&&q.d===y&&!/^#./.test(location.hash.replace('#danes',''))){document.getElementById('tabs').innerHTML=q.t;document.querySelector('nav').innerHTML=q.n;window.__snap=q.v;document.addEventListener('click',window.__early=function(e){var t=e.target.closest('[data-do],[data-tab]');if(t)window.__tap=t},true)}}catch(e){}</script>
 <noscript><p style="padding:20px">Aplikacija potrebuje JavaScript.</p></noscript>
-<script type="module" src="js/main.js"></script>
+<script>/* najprej slika na zaslon, potem koda */(function(){var n=0,go=function(){if(n++)return;import("./js/main.js")};if(window.__snap)requestAnimationFrame(function(){setTimeout(go)}),setTimeout(go,150);else go()})()</script>
 </body>
 </html>

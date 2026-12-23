@@ -118,6 +118,16 @@ async def one(p, r, no):
         await t.tap('next'); await pg.wait_for_timeout(35); q % 9 == 4 and (await t.tap('why'))
     await t.tap('prev'); await pg.wait_for_timeout(200); await t.tap('line'); await pg.wait_for_timeout(900); 'exit' in (await t.st())['btn'] and await t.tap('exit'); await pg.wait_for_timeout(250)
     await pg.evaluate("document.querySelector('.page:last-child .mvs [data-i=\"8\"]').click()"); await pg.wait_for_timeout(250); f = (await t.st())['fen']; L = await pg.evaluate("f=>import('./js/core/chessx.js').then(C=>C.legal(f).filter(m=>!m.promotion).map(m=>m.uci))", f); await t.move(rnd.choice(L)); await pg.wait_for_timeout(1500); B = (await t.st())['btn']; t.ok('kaj če', 'playon' in B or 'prev' in B, B); 'exit' in B and await t.tap('exit'); await pg.wait_for_timeout(250)
+    # moje napake: gumb Napaka jih pokaže po vrsti in vedno sem na potezi jaz, ne nasprotnik
+    me = await pg.evaluate('u=>sah.G.byUrl(u).color', u); nb = await pg.evaluate("u=>{const a=sah.G.analysis(u),g=sah.G.byUrl(u);return a.moves.filter(m=>m.c===g.color&&['mistake','miss','blunder'].includes(m.cls)).length}", u); await pg.evaluate("document.querySelector('.page:last-child .mvs [data-i=\"1\"]').click()"); await pg.wait_for_timeout(200); nb and await t.tap('key')
+    for q in range(min(3, nb)):
+        await pg.wait_for_timeout(1900); s = await t.st(); side = await pg.evaluate("document.querySelector('.page:last-child .cgh').classList.contains('orientation-white')?'w':'b'"); t.ok('pri svoji napaki sem na potezi jaz', s['live'] and s['fen'].split(' ')[1] == me == side and 'sol' in s['btn'], (s['fen'], me, side, s['btn'])); q == 0 and await t.layout('popravi napako')
+        await t.tap('sol'); await pg.wait_for_timeout(300)
+        for _ in range(60):
+            if (await t.st())['over']: break
+            await pg.wait_for_timeout(120)
+        B = (await t.st())['btn']; t.ok('po rešitvi gumb naprej', 'key' in B or 'okfix' in B, B); 'key' in B and await t.tap('key')
+    if nb: await pg.wait_for_timeout(1900); await t.tap('prev'); await pg.wait_for_timeout(250)
     await t.tap('more'); await pg.wait_for_timeout(300); await pg.click('.sheet [data-m=rep]'); await pg.wait_for_timeout(350); t.ok('poročilo', 'Natančnost' in await pg.evaluate("document.querySelector('.sheet').innerText")); await pg.keyboard.press('Escape'); await pg.wait_for_timeout(300); await t.close()
     # 5. gumb nazaj zapre najprej list, potem stran, potem zavihek
     await pg.click('[data-tab=vadba]'); await pg.wait_for_timeout(250); await pg.click('[data-do=lines]'); await pg.wait_for_timeout(450); await pg.evaluate('history.back()'); await pg.wait_for_timeout(450); s = await t.st(); t.ok('nazaj zapre stran', s['id'] == '', s['id']); await pg.click('[data-do=path]'); await pg.wait_for_timeout(350); await pg.evaluate('history.back()'); await pg.wait_for_timeout(400); t.ok('nazaj zapre list', not (await t.st())['sheet']); await pg.evaluate('history.back()'); await pg.wait_for_timeout(400); t.ok('nazaj na Danes', await pg.evaluate("document.querySelector('nav [aria-current=page]').dataset.tab") == 'danes'); t.ok('zaslon ni zaklenjen', not await pg.evaluate("document.querySelector('#app').inert"))

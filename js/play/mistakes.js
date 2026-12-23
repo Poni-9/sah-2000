@@ -19,6 +19,17 @@ export function solutionOf(m) {
   const L = line(m.fen, m.pv, m.mate ? 9 : 5); if (!L.length) return m.bu ? [m.bu] : []; if (L.some(x => x.mate)) { const k = L.findIndex(x => x.mate); return k <= 4 && L[k].color === m.color ? L.slice(0, k + 1).map(x => x.uci) : [L[0].uci]; }
   const s = m.color === 'w' ? 1 : -1, d0 = material(m.fen).diff * s, G = L.map(x => material(x.fen).diff * s - d0); let k = 0; for (let i = 2; i < L.length; i += 2) if (G[i] >= G[k] + 1 && (L[i + 1] ? G[i + 1] >= G[k] + 1 : true)) k = i; return L.slice(0, k + 1).map(x => x.uci);
 }
+/** Druga dobra poteza je tudi prav (izguba pod 3 odstotne točke). */
+export async function acceptFix(fen, uci, k, m) { try { const a = await evaluate(fen, { depth: 12, tag: 'mist' }), b = m.over ? { cp: m.mate ? -10000 : 0 } : await evaluate(m.fen, { depth: 11, tag: 'mist' }); return a.cp >= 9000 ? -b.cp >= 9000 : winPct(a.cp) - winPct(-b.cp) < 3; } catch (e) { return false; } }
+/** Zakaj poskus ni dober: pove takoj, z izračunom nato dopolni. live(m) pove, ali je pozicija še ista. */
+export async function tellWrong(st, cur, m, live) {
+  const same = m.san === cur.played, H = `<b class="cl no">${same ? 'To si odigral že v partiji.' : 'Tudi ta ni dobra.'}</b>`; st.say(`${H} ${same && cur.rp?.length ? esc(whyBad(m.before, m.uci, cur.rp).lines[0]) : same ? 'Poišči drugo.' : 'Poskusi še enkrat.'}`, 'no'); if (same) return;
+  try { const e = await evaluate(m.fen, { depth: 10, tag: 'mist' }); if (!live(m)) return; const q = whyBad(m.before, m.uci, e.pv); if (q.motif) st.say(`${H} ${esc(q.lines[0])}`, 'no'); } catch (e) { /* zaprto */ }
+}
+const SEEK = { mate: 'mat', fork: 'vilice', pin: 'vezavo', skewer: 'raženj', discoveredAttack: 'odkriti napad', hangingPiece: 'nebranjeno figuro', trappedPiece: 'ujeto figuro', capturingDefender: 'branilca, ki ga lahko vzameš', exchange: 'ugodno menjavo' };
+export const hintText = (h, motif) => (h === 1 ? `<b>Namig.</b> Premakni označeno figuro.${motif ? ` Išči: ${SEEK[motif] || 'prisilno potezo'}.` : ''}` : '<b>Namig.</b> Odigraj potezo s puščico.');
+/** Zapiše poskus: števec dneva in naslednja ponovitev v razmikih. */
+export function practiced(cur, ok) { cur.tries = (cur.tries || 0) + 1; if (ok) cur.ok = (cur.ok || 0) + 1; srs(cur, ok); save(); count('m'); if (ok) count('mk'); }
 const KINDS = [['due', 'Na vrsti'], ['mate', 'Mati'], ['fig', 'Izgubljene figure'], ['open', 'Otvoritev'], ['new', 'Najnovejše'], ['all', 'Vse']];
 export const filterMist = k => { const a = S.mistakes.slice().sort((p, q) => q.added - p.added || q.loss - p.loss); return k === 'due' ? dueMist() : k === 'mate' ? a.filter(m => m.mate || m.mo === 'mate' || /ate$/.test(m.mo || '')) : k === 'fig' ? a.filter(m => !m.mate && m.mo && !/ate$/.test(m.mo)) : k === 'open' ? a.filter(m => m.n <= 10) : k === 'new' ? a.slice(0, 12) : a; };
 
@@ -32,21 +43,17 @@ export function page({ key = '', goal = 0, have = 0, url, ids, kind2, list, rev 
     function next() {
       clearTimeout(timer); sv?.stop(); i++; if (i >= pool.length) return finish(); cur = pool[i]; failed = false; w = wb = null; const sol = solutionOf(cur), pm = line(cur.fen, [cur.played])[0]; if (!sol.length) return next();
       st.board.turn(cur.color); acts(); p.title('Moje napake', `Proti ${cur.opp || 'nasprotniku'}, ${cur.n}. poteza`); const pl = pm ? said(pm) : '';
-      st.say(`<b>Odigral si: ${esc(pl)}.</b> To je bila ${esc((CLS[cur.cls] || 'napaka').toLowerCase())}. Najdi boljšo potezo${sol.length > 1 ? ` (${Math.ceil(sol.length / 2)} poteze)` : ''}.`, cur.cls);
-      sv = solver(st, { fen: cur.fen, sol, base: pm ? [arrow(pm.uci, 'red')] : [], accept, onTry(ok, m, k) { if (!ok) miss(m); else if (k + 2 < sol.length) st.say('<b class="cl ok">Tako je.</b> Nadaljuj do dobička.', 'ok'); }, onEnd: end });
+      st.say(`<b>Odigral si: ${esc(pl)}.</b> To je bila ${esc((CLS[cur.cls] || 'napaka').toLowerCase())}. Najdi boljšo potezo${sol.length > 1 ? ` (${npl(Math.ceil(sol.length / 2), W.move)})` : ''}.`, cur.cls);
+      sv = solver(st, { fen: cur.fen, sol, base: pm ? [arrow(pm.uci, 'red')] : [], accept: acceptFix, onTry(ok, m, k) { if (!ok) miss(m); else if (k + 2 < sol.length) st.say('<b class="cl ok">Tako je.</b> Nadaljuj do dobička.', 'ok'); }, onEnd: end });
     }
-    async function accept(fen, uci, k, m) { try { const a = await evaluate(fen, { depth: 12, tag: 'mist' }), b = m.over ? { cp: m.mate ? -10000 : 0 } : await evaluate(m.fen, { depth: 11, tag: 'mist' }); return a.cp >= 9000 ? -b.cp >= 9000 : winPct(a.cp) - winPct(-b.cp) < 3; } catch (e) { return false; } }
-    async function miss(m) {
-      failed = true; const mine = cur; st.say(m.san === cur.played ? '<b class="cl no">To si odigral že v partiji.</b> Poišči drugo.' : '<b class="cl no">Tudi ta ni dobra.</b> Poskusi še enkrat.', 'no'); if (m.san === cur.played && cur.rp?.length) { const q = whyBad(m.before, m.uci, cur.rp); st.say(`<b class="cl no">To si odigral že v partiji.</b> ${esc(q.lines[0])}`, 'no'); return; }
-      try { const e = await evaluate(m.fen, { depth: 10, tag: 'mist' }); if (!p.alive || cur !== mine || sv.over || sv.fen !== m.before) return; const q = whyBad(m.before, m.uci, e.pv); if (q.motif) st.say(`<b class="cl no">Tudi ta ni dobra.</b> ${esc(q.lines[0])}`, 'no'); } catch (e) { /* zaprto */ }
-    }
+    function miss(m) { failed = true; const mine = cur; tellWrong(st, cur, m, q => p.alive && cur === mine && !sv.over && sv.fen === q.before); }
     const why = () => { w = w || whyGood(cur.fen, cur.bu || line(cur.fen, cur.pv)[0]?.uci, cur.pv, { mate: 0 }); const pm = line(cur.fen, [cur.played])[0]; wb = wb || (pm && cur.rp?.length ? whyBad(cur.fen, pm.uci, cur.rp, { uci: cur.bu, pv: cur.pv }) : null); return { w, wb }; };
     function end(e) {
-      const ok = e.clean && !failed; res.push(ok ? 1 : 0); p.pips(res, pool.length); cur.tries = (cur.tries || 0) + 1; if (ok) cur.ok = (cur.ok || 0) + 1; srs(cur, ok); save(); count('m'); if (ok) count('mk'); if (key) stepAdd(key); acts(true); const x = why();
+      const ok = e.clean && !failed; res.push(ok ? 1 : 0); p.pips(res, pool.length); practiced(cur, ok); if (key) stepAdd(key); acts(true); const x = why();
       const head = ok ? (e.alt ? '<b class="cl ok">Tudi to je dobra poteza.</b>' : '<b class="cl ok">Pravilno.</b>') : `<b>${e.shown ? 'Rešitev' : 'Zdaj je prav'}: ${esc(saidSan(cur.fen, cur.best))}.</b>`;
       st.say(`${head} ${esc(x.w.lines[0])}${!ok && x.wb?.lines[0] ? `<br><span class="mu">V partiji: ${esc(x.wb.lines[0])}</span>` : ''}`, ok ? 'ok' : 'hint'); if (ok && S.autoMs > 0) timer = setTimeout(next, Math.max(S.autoMs, 900) + 900);
     }
-    p.on('hint', () => { const h = sv?.hint(); if (h) { failed = true; const x = why(); st.say(h === 1 ? `<b>Namig.</b> Premakni označeno figuro.${x.w.motif ? ` Išči: ${esc(x.w.motif === 'mate' ? 'mat' : ({ fork: 'vilice', pin: 'vezavo', skewer: 'raženj', discoveredAttack: 'odkriti napad', hangingPiece: 'nebranjeno figuro', trappedPiece: 'ujeto figuro', capturingDefender: 'branilca, ki ga lahko vzameš', exchange: 'ugodno menjavo' })[x.w.motif] || 'prisilno potezo')}.` : ''}` : '<b>Namig.</b> Odigraj potezo s puščico.', 'hint'); } });
+    p.on('hint', () => { const h = sv?.hint(); if (h) { failed = true; st.say(hintText(h, why().w.motif), 'hint'); } });
     p.on('show', () => { failed = true; st.say('<b>Rešitev.</b> Glej poteze.', 'hint'); sv?.solve(); }); p.on('next', next); p.on('game', () => { clearTimeout(timer); if (byUrl(cur.url)) go('review', { url: cur.url, at: cur.n, color: cur.color }); else toast('Te partije ni več na seznamu.'); });
     p.on('why', async () => { clearTimeout(timer); const x = why(); st.say(`${x.w.lines.map(t => `<p>${esc(t)}</p>`).join('')}${x.wb ? `<p class="mu">Kaj je bilo narobe: ${x.wb.lines.map(esc).join(' ')}</p>` : ''}${S.gemKey ? `<button type="button" class="sec sm" data-a="ai">${icon('sparkle')}Vprašaj trenerja</button>` : ''}`, 'info'); });
     p.on('ai', async b => { b.disabled = true; b.lastChild.textContent = 'Trener piše …'; const x = why(), pm = line(cur.fen, [cur.played])[0]; try { const t = await askCoach(PROMPT.move({ fen: cur.fen, played: pm ? said(pm) : '', best: saidSan(cur.fen, cur.best), pv: line(cur.fen, cur.pv).map(said).join(', '), reply: cur.rp?.length && pm ? line(pm.fen, cur.rp, 3).map(said).join(', ') : '', facts: [...x.w.lines, ...(x.wb?.lines || [])].join(' ') })); st.say(esc(t).replace(/\n+/g, '<br>'), 'info'); } catch (e) { st.say(esc(e.message), 'no'); } });
