@@ -1,27 +1,22 @@
-// Servisni delavec: sprejme dnevno obvestilo in ob kliku odpre aplikacijo.
-self.addEventListener('install', () => self.skipWaiting());
-self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
-// Datoteke aplikacije vedno preveri na strežniku (brez tega brskalnik do 10 min kaže staro različico); brez povezave vzemi zadnjo shranjeno.
+// Servisni delavec: aplikacija se odpre takoj in deluje brez povezave. Vse datoteke ene različice so vedno skupaj; ob posodobitvi se prenesejo samo spremenjene.
+// Seznam z zgoščenimi vrednostmi zapiše scripts/build.mjs.
+/*BUILD*/const V = '2026.12.23-1', CORE = {"css/app.css":"897f3725a9","css/fig.css":"b7188d3d89","data/book.js":"1fe6362c0f","fonts/figtree-ext.woff2":"a310474d27","fonts/figtree.woff2":"57fd1acf8d","icons/app3-192.png":"d2f0d37772","icons/app3-512.png":"714124ab78","index.html":"6be71f13ad","js/core/bank.js":"9c7825b93f","js/core/board.js":"fb96ec226b","js/core/chessx.js":"bed25b13b3","js/core/coach.js":"cdecdd2b81","js/core/db.js":"855b70f6d6","js/core/engine.js":"7430eae356","js/core/games.js":"cd12497cdb","js/core/icons.js":"be843aa189","js/core/ideas.js":"5530c76f1c","js/core/moves.js":"1ad1a1084d","js/core/net.js":"f6fc552fb3","js/core/plan.js":"18800cd61f","js/core/repertoire.js":"96dac9449d","js/core/review.js":"9908d3b882","js/core/stage.js":"f4285d238a","js/core/store.js":"61863303e9","js/core/ui.js":"7e6bfe2043","js/core/util.js":"ee2076d4c5","js/core/words.js":"f60c9b4192","js/data/endgames.js":"be281877ae","js/data/lessons.js":"a44d10d370","js/data/lines.js":"cc8dda75e9","js/data/names.js":"30a3917a48","js/data/repertoire.js":"5386621570","js/data/themes.js":"2dac7474d3","js/data/tips.js":"75e8eb7915","js/data/tricks.js":"29b405cbd9","js/main.js":"234d748e0c","js/play/bot.js":"bcdeb0ca75","js/play/coords.js":"aaf0a078f4","js/play/endgame.js":"0f74dcf159","js/play/flow.js":"282f9db9d7","js/play/gamestep.js":"c62b54e48c","js/play/lesson.js":"563b69bae6","js/play/lines.js":"9840fcb771","js/play/mistakes.js":"001f5e66de","js/play/quiz.js":"d758acc247","js/play/rep.js":"92c3b37667","js/play/review.js":"8c8e0f04d3","js/play/rush.js":"9a3c991686","js/play/safe.js":"cb5e7ef1af","js/play/solver.js":"2dc259a255","js/play/tactics.js":"ac090bd0e5","js/play/ten.js":"e5c62b741f","js/views/games.js":"c5aabd7b21","js/views/me.js":"9bf9cc5134","js/views/play.js":"aa987d64bc","js/views/reports.js":"d508fa99d4","js/views/rows.js":"5a00de74cc","js/views/settings.js":"425b2d3527","js/views/today.js":"529a9a5892","js/views/train.js":"c7e5f89249","js/workers/maia.js":"35671331a2","manifest.webmanifest":"a3c647538f","pieces/celtic.css":"ad4f65d817","vendor/chess.js":"626198ec6c","vendor/chessground.js":"6fd46cef15","vendor/maia.wasm":"0059fee4b9","vendor/stockfish.js":"c78cbecd63","vendor/stockfish.wasm":"069b9798ab"}, LAZY = {"data/maia-1100.bin":"94976c5d65","data/maia-1300.bin":"e8e2afc3f5","data/maia-1500.bin":"63cd4b77db","data/maia-1700.bin":"b6ab992838","data/maia-1900.bin":"1e47d97b65","data/puzzles/advancedPawn.txt":"8cedd61f26","data/puzzles/attraction.txt":"286c6b5805","data/puzzles/backRankMate.txt":"86c7c216d6","data/puzzles/bishopEndgame.txt":"debfa24f9b","data/puzzles/capturingDefender.txt":"e360ca1a9e","data/puzzles/clearance.txt":"c62c28046b","data/puzzles/defensiveMove.txt":"1f4896f53a","data/puzzles/deflection.txt":"d6f45e2a97","data/puzzles/discoveredAttack.txt":"32f4e25265","data/puzzles/doubleCheck.txt":"4b35d09e50","data/puzzles/endgame.txt":"7e89d6d57f","data/puzzles/exposedKing.txt":"64d463bde2","data/puzzles/fork.txt":"7d4a3c4f63","data/puzzles/hangingPiece.txt":"ec1de60153","data/puzzles/interference.txt":"e8b70d1a97","data/puzzles/intermezzo.txt":"d15ff89c7a","data/puzzles/kingsideAttack.txt":"5dfbc92844","data/puzzles/knightEndgame.txt":"2e5e7dc42a","data/puzzles/long.txt":"b1c8e774ac","data/puzzles/mateIn1.txt":"cede18fd3d","data/puzzles/mateIn2.txt":"0c8d153a94","data/puzzles/mateIn3.txt":"c2da70f3c9","data/puzzles/mateIn4.txt":"c8ec149c63","data/puzzles/mix.txt":"335ecf6549","data/puzzles/opening.txt":"13b7e140e6","data/puzzles/pawnEndgame.txt":"d4b9f1bfb3","data/puzzles/pin.txt":"40046bf2a2","data/puzzles/queenEndgame.txt":"f7470d7790","data/puzzles/quietMove.txt":"53795a8fb8","data/puzzles/rookEndgame.txt":"742ef1dc2e","data/puzzles/sacrifice.txt":"b41f6cf5fc","data/puzzles/skewer.txt":"6c1f158386","data/puzzles/smotheredMate.txt":"4d067381d0","data/puzzles/trappedPiece.txt":"7e35cb74a1","data/puzzles/veryLong.txt":"d814334523","data/puzzles/xRayAttack.txt":"4338a2f254","data/puzzles/zugzwang.txt":"c61607f4ac","pieces/cburnett.css":"6ac4bcc0ea","pieces/merida.css":"c56aa03578","pieces/papercut.css":"c525d06252","pieces/rhosgfx.css":"3617854d2a"};/*END*/
+const NAME = 'sah-' + V, BASE = new URL('./', self.location).pathname, key = (p, h) => `${BASE}${p}?v=${h}`;
+const hex = async b => [...new Uint8Array(await crypto.subtle.digest('SHA-1', b))].map(x => x.toString(16).padStart(2, '0')).join('').slice(0, 10);
+async function one(c, old, p, h) {
+  const k = key(p, h); if (await c.match(k)) return; for (const o of old) { const r = await o.match(k); if (r) return c.put(k, r); }
+  const r = await fetch(`${BASE}${p}?v=${h}`, { cache: 'no-cache' }); if (!r.ok) throw new Error(`${p}: ${r.status}`); const b = await r.clone().arrayBuffer(); if (await hex(b) !== h) throw new Error(`${p}: druga različica`); await c.put(k, new Response(b, { status: 200, headers: { 'content-type': r.headers.get('content-type') || '' } }));
+}
+async function fill(list) { const c = await caches.open(NAME), old = await Promise.all((await caches.keys()).filter(k => k !== NAME && k.startsWith('sah-')).map(k => caches.open(k))), q = Object.entries(list); await Promise.all(Array.from({ length: 6 }, async () => { for (let x; (x = q.shift());) await one(c, old, x[0], x[1]); })); }
+self.addEventListener('install', e => e.waitUntil(fill(CORE).then(keepLazy)));
+self.addEventListener('activate', e => e.waitUntil((async () => { for (const k of await caches.keys()) if (k !== NAME && k.startsWith('sah-')) await caches.delete(k); /* isti strežnik gosti tudi druge aplikacije, zato samo svoje */ await self.clients.claim(); })()));
+// Že prenesene naloge in mreže se ohranijo tudi v novi različici.
+async function keepLazy() { const c = await caches.open(NAME), old = await Promise.all((await caches.keys()).filter(k => k !== NAME && k.startsWith('sah-')).map(k => caches.open(k))); for (const [p, h] of Object.entries(LAZY)) for (const o of old) { const r = await o.match(key(p, h)); if (r) { await c.put(key(p, h), r); break; } } }
+self.addEventListener('message', e => { if (e.data === 'skip') self.skipWaiting(); else if (e.data === 'version') e.ports[0]?.postMessage(V); else if (e.data === 'warm') e.waitUntil(fill(LAZY).catch(() => {})); });
 self.addEventListener('fetch', e => {
-  const u = new URL(e.request.url);
-  if (e.request.method !== 'GET' || u.origin !== location.origin) return;
-  e.respondWith(fetch(e.request, { cache: 'no-cache' }).then(r => {
-    if (r.ok) { const copy = r.clone(); caches.open('sah-2000').then(c => c.put(e.request, copy)); }
-    return r;
-  }).catch(() => caches.match(e.request, { ignoreSearch: true }).then(r => r || Response.error())));
+  const u = new URL(e.request.url); if (e.request.method !== 'GET' || u.origin !== location.origin || !u.pathname.startsWith(BASE)) return;
+  const p = e.request.mode === 'navigate' ? 'index.html' : u.pathname.slice(BASE.length) || 'index.html', h = CORE[p] || LAZY[p]; if (!h) return;
+  e.respondWith((async () => { const c = await caches.open(NAME), r = await c.match(key(p, h)); if (r) return r; try { await one(c, [], p, h); const x = await c.match(key(p, h)); if (x) return x; } catch (err) { /* poskusi neposredno */ } return fetch(e.request); })());
 });
-self.addEventListener('push', e => {
-  let d = {};
-  try { d = e.data ? e.data.json() : {}; } catch (err) { d = { body: e.data ? e.data.text() : '' }; }
-  e.waitUntil(self.registration.showNotification(d.title || 'Šah 2000', {
-    body: d.body || 'Današnja lekcija te čaka.', icon: 'icons/app3-192.png', badge: 'icons/app3-192.png', tag: 'sah-dnevna', data: { url: d.url || './' },
-  }));
-});
-self.addEventListener('notificationclick', e => {
-  e.notification.close();
-  const url = new URL(e.notification.data?.url || './', self.registration.scope).href;
-  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
-    for (const c of list) if (c.url.startsWith(self.registration.scope) && 'focus' in c) return c.focus();
-    return self.clients.openWindow(url);
-  }));
-});
+self.addEventListener('push', e => { let d = {}; try { d = e.data ? e.data.json() : {}; } catch (err) { d = { body: e.data ? e.data.text() : '' }; } e.waitUntil(self.registration.showNotification(d.title || 'Šah 2000', { body: d.body || 'Današnja lekcija te čaka.', icon: 'icons/app3-192.png', badge: 'icons/app3-192.png', tag: 'sah-dnevna', data: { url: d.url || './' } })); });
+self.addEventListener('notificationclick', e => { e.notification.close(); const url = new URL(e.notification.data?.url || './', self.registration.scope).href; e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(l => { for (const c of l) if (c.url.startsWith(self.registration.scope) && 'focus' in c) return c.focus(); return self.clients.openWindow(url); })); });

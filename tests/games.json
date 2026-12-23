@@ -1,0 +1,66 @@
+{
+ "games": [
+  {
+   "url": "https://www.chess.com/game/live/1000",
+   "pgn": "[Event \"Live Chess\"]\n[White \"nasprotnik1\"]\n[Black \"igralec1\"]\n[Result \"0-1\"]\n[ECOUrl \"https://www.chess.com/openings/Kings-Pawn-Opening-1...e5\"]\n[TimeControl \"600\"]\n\n1. e4 e5 2. Bb5 Qf6 3. Nc3 Bc5 4. f3 Qh4+ 5. Ke2 Qf2+ 6. Kd3 Qd4+ 7. Ke2 Qf2+ 8. Kd3 a6 9. Bc4 b5 10. Bd5 c6 11. Bb3 a5 12. Nh3 b4 13. Nxf2 Ba6+ 14. Bc4 d5 15. f4 Bxc4# 0-1\n",
+   "end_time": 1797859545,
+   "time_class": "rapid",
+   "time_control": "600",
+   "rules": "chess",
+   "white": {
+    "rating": 269,
+    "result": "checkmated",
+    "username": "nasprotnik1"
+   },
+   "black": {
+    "rating": 536,
+    "result": "win",
+    "username": "igralec1"
+   }
+  },
+  {
+   "url": "https://www.chess.com/game/live/1001",
+   "pgn": "[Event \"Live Chess\"]\n[White \"nasprotnik2\"]\n[Black \"igralec1\"]\n[Result \"1/2-1/2\"]\n[ECOUrl \"https://www.chess.com/openings/Indian-Game-Tartakower-Defense-3.Nc3\"]\n[TimeControl \"600\"]\n\n1. d4 Nf6 2. Nf3 d6 3. Nc3 e5 4. dxe5 dxe5 5. Nxe5 Qxd1+ 6. Kxd1 Bd6 7. Nc4 Nc6 8. e4 Nd4 9. Be3 Nc6 10. f3 Be6 11. Nxd6+ cxd6 12. Nb5 O-O 13. Nc7 Rac8 14. Nxe6 fxe6 15. Bb5 Nb4 16. c3 a6 17. Be2 Nc6 18. a3 d5 19. exd5 Nxd5 20. Bc5 Ne3+ 21. Ke1 Nc2+ 22. Kf2 Nxa1 23. Bxf8 Rxf8 24. Rxa1 Ne5 25. Kg3 Ng6 26. Bc4 Rf6 27. Re1 h6 28. Bxe6+ Kh7 29. Bc8 Nf8 30. Bxb7 Ng6 31. Bxa6 Rxa6 32. Re4 Rb6 33. b4 Ra6 34. b5 Rxa3 35. c4 Rb3 36. c5 Rxb5 37. c6 Rc5 38. Re6 Nf8 39. Re8 Rxc6 40. Rxf8 Rf6 41. Rxf6 gxf6 42. f4 Kg7 43. Kg4 Kg6 44. h4 h5+ 45. Kg3 Kf5 46. Kf3 Kg6 47. g4 f5 48. gxf5+ Kxf5 49. Kg3 Ke4 50. Kh3 Kxf4 51. Kh2 Kg4 52. Kg2 Kxh4 53. Kf3 Kg5 54. Kg3 h4+ 55. Kh3 Kh5 56. Kh2 Kg4 57. Kg2 h3+ 58. Kh2 Kh4 59. Kh1 Kg3 60. Kg1 h2+ 61. Kh1 Kh3 1/2-1/2\n",
+   "end_time": 1797867161,
+   "time_class": "rapid",
+   "time_control": "600",
+   "rules": "chess",
+   "white": {
+    "rating": 527,
+    "result": "stalemate",
+    "username": "nasprotnik2"
+   },
+   "black": {
+    "rating": 533,
+    "result": "stalemate",
+    "username": "igralec1"
+   },
+   "accuracies": {
+    "white": 68.24,
+    "black": 70.28
+   }
+  },
+  {
+   "url": "https://www.chess.com/game/live/1002",
+   "pgn": "[Event \"Live Chess\"]\n[White \"igralec1\"]\n[Black \"nasprotnik3\"]\n[Result \"1-0\"]\n[ECOUrl \"https://www.chess.com/openings/Kings-Pawn-Opening-1...e5\"]\n[TimeControl \"600\"]\n\n1. e4 e5 2. Qh5 Nf6 3. Qxe5+ Be7 4. Qg5 Nc6 5. Qxg7 Rf8 6. Bc4 d5 7. exd5 Nxd5 8. Qxh7 Qd6 9. Nf3 Bh4 10. Nxh4 Nf4 11. Nf5 Qe5+ 12. Ne3 Qd4 13. b3 Na5 14. c3 Qc5 15. Ba3 Qe5 16. Bxf8 Kxf8 17. Qxf7# 1-0\n",
+   "end_time": 1797889123,
+   "time_class": "rapid",
+   "time_control": "600",
+   "rules": "chess",
+   "white": {
+    "rating": 619,
+    "result": "win",
+    "username": "igralec1"
+   },
+   "black": {
+    "rating": 500,
+    "result": "checkmated",
+    "username": "nasprotnik3"
+   },
+   "accuracies": {
+    "white": 47.11,
+    "black": 32.6
+   }
+  }
+ ]
+}

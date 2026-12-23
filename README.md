@@ -1,33 +1,54 @@
 # Šah 2000
 
-Dnevni šahovski trening s ciljem rating 2000. Vsak dan ena lekcija, prilagojena tvojemu ratingu in partijam.
+Osebni šahovski trener s ciljem rating 2000. Vsak dan ena lekcija, ki se konča; vaje nastanejo iz lastnih partij.
 
-Aplikacija: https://poni-9.github.io/sah-2000/
+Aplikacija: https://poni-9.github.io/sah-2000/ (telefon, tablica, računalnik; deluje tudi brez povezave)
 
-## Kako deluje
+## Kaj dela
 
-- **Faza** se določi iz tvojega ratinga (chess.com ali Lichess rapid). Pet faz: Temelji, Osnovni motivi, Kombinacije, Računanje in načrt, Pot do 2000.
-- **Tedenski razpored** je za vsako fazo drugačen: taktika, računanje, končnice, strategija, otvoritve, ena partija in analiza te partije.
-- **Naloge** so v aplikaciji: 17.432 nalog iz [odprte Lichessove zbirke](https://database.lichess.org/#puzzles) (CC0). Vsaka pride enkrat, ena vaja je ena tema, težavnost sledi reševalcu.
-- **Triki** (60) so razvrščeni po pogostosti, prešteti v 182.583 partijah iz odprte Lichessove baze (oba igralca 800–1300).
-- **Analiza** teče v brskalniku s Stockfishem: v zadnji partiji poišče tri poteze, kjer si izgubil največ, in ti jih pokaže kot naloge. Shranijo se v zavihek Napake.
-- **Prilagajanje**: z Lichess žetonom (pravica `puzzle:read`) taktične lekcije izberejo temo, kjer ti gre najslabše. Iz zadnjih 30 partij aplikacija pokaže najslabšo otvoritev in delež porazov na čas.
-- **Pregled partije**: začetni povzetek (natančnost obeh, poteze po razredih), nato plošča z imeni, urami, pojedenimi figurami in navpično oceno. Tvoje napake se odprejo kot naloga: klikneš figuro in polje, računalnik oceni potezo; na voljo sta namig in rešitev. Najboljša poteza z žrtvijo figure dobi oznako »Sijajna«. V »Kaj če« lahko računalnik odgovarja sam. Tema plošče, zvok, kopiranje FEN/PGN in tipke so v nastavitvah pregleda.
-- **Ponavljanje napak**: pravilno rešena napaka iz tvoje partije pride spet čez 1, 3, 7, 21 in 60 dni, napačna že jutri. Lekcija dneva te najprej pošlje na napake, ki so na vrsti.
-- **Dejanski tempo**: aplikacija si vsak dan zapiše rating iz profila in po 28 dneh pokaže točke na mesec ter kdaj bi pri tem tempu prišel do 2000.
-- **AI** (neobvezno, Gemini ključ): razlaga posamezne napake in tedenski pregled iz statistike.
-- **Obvestilo**: čas šaha določa dnevni plan v StudyLocku; ob bloku »Šah« StudyLock pošlje obvestilo, ki odpre to aplikacijo. `scripts/notify.mjs` ostane za ročni preizkus (Actions → Dnevno obvestilo → Run workflow).
+- **Danes**: lekcija za izbrani čas (10–90 min) z določenimi koraki: svoje napake, ena tema taktike, trik ali otvoritev, kratka vaja, partija, popravljanje napak. En gumb vodi od koraka do koraka.
+- **Vadba**: pot taktike (13 stopenj, 17.432 nalog, vsaka enkrat), moje napake, 60 trikov in 5 postavitev, otvoritveni repertoar (421 pozicij po pogostosti), 13 končnic proti računalniku, 23 lekcij šole, juriš, varna poteza, prepoznaj past, prvih 10 potez, koordinate.
+- **Igraj**: nasprotnik Maia igra kot človek z izbranim ratingom (400–2300) in dela človeške napake. Trener opozori pred grobo napako.
+- **Partije**: javne partije s chess.com ali Lichessa se najdejo in analizirajo same. Pregled oceni vsako potezo, z besedami pove zakaj, pokaže boljšo varianto in kazen; v »kaj če« premikaš figure obeh strani, nasprotnik odgovarja na svoji ravni.
+- **Jaz**: rating in dejanski tempo do 2000, kje se gubijo točke, koledar, rekordi, tedenski pregled.
 
-## Nastavitev obvestil
+## Zgradba
 
-1. V aplikaciji: Nastavitve → Vklopi obvestila → Kopiraj kodo. Naprava si sama ustvari par ključev, koda vsebuje naslov naprave in zasebni ključ.
-2. V repu dodaj skrivnost `PUSH_SUBS` (Settings → Secrets and variables → Actions) in vanjo prilepi kodo. Za več naprav zapiši seznam: `[koda1, koda2]`.
-3. V `config.json` vpiši platformo in uporabniško ime, da obvestilo pozna tvojo fazo.
+Statična aplikacija brez prevajanja (moduli ES). `js/core` jedro, `js/data` vsebina, `js/play` vaje, `js/views` zavihki, `data` naloge, knjiga in mreže, `sw.js` delovanje brez povezave.
+
+Pred objavo zaženi `node scripts/build.mjs`: zapiše različico in seznam datotek v `sw.js`. Veja `main` se sama objavi na GitHub Pages. Preizkus vsebine: `node tests/content.mjs`; preizkus zaslonov: `python3 tests/ui.py` (Playwright, Chrome).
+
+Prejšnja različica je v veji `stara-razlicica`.
+
+## Od kod so številke
+
+- Pogostost trikov in otvoritev: prešteto v 182.583 partijah igralcev 800–1300 iz [odprte zbirke Lichess](https://database.lichess.org) (CC0).
+- Naloge: [zbirka nalog Lichess](https://database.lichess.org/#puzzles) (CC0).
+- Natančnost: umerjena na 328 javnih partijah chess.com z uradno natančnostjo (rating 300–1700), povprečno odstopanje 3,6 točke.
+- Raven nasprotnika: umerjena na povprečno izgubo možnosti za zmago v partijah igralcev posameznega ratinga.
+
+## Obvestila
+
+Dnevni opomnik pošlje StudyLock ob bloku »Šah«. Za ročni preizkus: Jaz → Nastavitve → Vklopi obvestila, kodo shrani kot skrivnost `PUSH_SUBS`, nato Actions → Dnevno obvestilo → Run workflow.
 
 ## Podatki
 
-Nastavitve, ključi, kljukice in napake so shranjeni samo v brskalniku naprave. Aplikacija nima strežnika.
+Napredek, nastavitve in ključi so samo v brskalniku naprave. Aplikacija nima strežnika. Na drugo napravo gredo s kodo ali datoteko in se združijo.
 
 ## Licence
 
-`vendor/stockfish.wasm*` je Stockfish (GPL-3.0, prevod niklasf/stockfish.js). `vendor/chess.js` je chess.js (BSD-2-Clause). `vendor/chessground.*` je chessground (GPL-3.0-or-later, Lichess), figure cburnett. `book.js` je izpeljan iz lichess-org/chess-openings (CC0).
+Aplikacija: GPL-3.0 (glej `LICENSE`).
+
+| Del | Vir | Licenca |
+|---|---|---|
+| `vendor/stockfish.*` | Stockfish 19 lite, [nmrugg/stockfish.js](https://github.com/nmrugg/stockfish.js) 19.0.2 | GPL-3.0 |
+| `data/maia-*.bin`, `vendor/maia.wasm` | [Maia Chess](https://github.com/CSSLab/maia-chess), uteži pretvorjene v int8, lasten izvajalnik | GPL-3.0 |
+| `vendor/chessground.js` | [lichess-org/chessground](https://github.com/lichess-org/chessground) 9.2.1 | GPL-3.0-or-later |
+| `vendor/chess.js` | [jhlywa/chess.js](https://github.com/jhlywa/chess.js) 1.4.0 | BSD-2-Clause |
+| `pieces/celtic.css`, `css/fig.css` | [Celtic, Maurizio Monge](https://github.com/maurimo/chess-art) | MIT |
+| `pieces/cburnett.css`, `pieces/merida.css` | Colin M. L. Burnett; Armando Hernandez Marroquin | GPL-2.0-or-later |
+| `pieces/papercut.css` | [Papercut, Nikolay Anzarov](https://nikoichu.itch.io/) | CC BY 4.0 |
+| `pieces/rhosgfx.css` | [RhosGFX](https://rhosgfx.itch.io/) | CC0 |
+| `js/core/icons.js` | [Lucide](https://lucide.dev) | ISC |
+| `fonts` | Figtree | OFL 1.1 |
+| `data/book.js` | [lichess-org/chess-openings](https://github.com/lichess-org/chess-openings) | CC0 |

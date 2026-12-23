@@ -1,15 +1,24 @@
 {
   "name": "Šah 2000",
   "short_name": "Šah 2000",
-  "description": "Dnevni šahovski trening do ratinga 2000",
+  "description": "Dnevni šahovski trener do ratinga 2000",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#12181e",
-  "theme_color": "#1c1b19",
+  "orientation": "any",
+  "background_color": "#1a1b1e",
+  "theme_color": "#1a1b1e",
   "lang": "sl",
+  "categories": ["education", "games"],
   "icons": [
-    { "src": "icons/app3-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
-    { "src": "icons/app3-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+    { "src": "icons/app3-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/app3-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/app3-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "icons/app3-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Današnja lekcija", "url": "./#danes", "icons": [{ "src": "icons/app3-192.png", "sizes": "192x192" }] },
+    { "name": "Partije", "url": "./#partije", "icons": [{ "src": "icons/app3-192.png", "sizes": "192x192" }] },
+    { "name": "Igraj", "url": "./#igraj", "icons": [{ "src": "icons/app3-192.png", "sizes": "192x192" }] }
   ]
 }
