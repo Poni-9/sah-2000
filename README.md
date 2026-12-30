@@ -7,7 +7,7 @@ Aplikacija: https://poni-9.github.io/sah-2000/ (telefon, tablica, računalnik; d
 ## Kaj dela
 
 - **Danes**: lekcija za izbrani čas (10–90 min) z določenimi koraki: svoje napake, ena tema taktike, trik ali otvoritev, kratka vaja, partija, popravljanje napak. En gumb vodi od koraka do koraka.
-- **Vadba**: pot taktike (13 stopenj, 17.432 nalog, vsaka enkrat), moje napake, 60 trikov in 5 postavitev, otvoritveni repertoar (421 pozicij po pogostosti), 13 končnic proti računalniku, 23 lekcij šole, juriš, varna poteza, prepoznaj past, prvih 10 potez, koordinate.
+- **Vadba**: pot taktike (13 stopenj, 17.432 nalog, vsaka enkrat), moje napake, 60 trikov in 8 postavitev, otvoritveni repertoar (421 pozicij po pogostosti), 13 končnic proti računalniku, 23 lekcij šole, juriš, varna poteza, prepoznaj past, prvih 10 potez, koordinate.
 - **Igraj**: nasprotnik Maia igra kot človek z izbranim ratingom (400–2300) in dela človeške napake. Trener opozori pred grobo napako.
 - **Partije**: javne partije s chess.com ali Lichessa se najdejo in analizirajo same. Pregled oceni vsako potezo, z besedami pove zakaj, pokaže boljšo varianto in kazen; v »kaj če« premikaš figure obeh strani, nasprotnik odgovarja na svoji ravni.
 - **Jaz**: rating in dejanski tempo do 2000, kje se gubijo točke, koledar, rekordi, tedenski pregled.

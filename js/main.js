@@ -7,7 +7,7 @@ import * as G from './core/games.js';
 import { checkLesson, dueMist } from './core/plan.js';
 import * as today from './views/today.js';
 
-export const VERSION = '2026.12.23-2'; window.sahVersion = VERSION;
+export const VERSION = '2026.12.30-1'; window.sahVersion = VERSION;
 const TABS = [['danes', 'Danes', 'today'], ['vadba', 'Vadba', 'train'], ['igraj', 'Igraj', 'play'], ['partije', 'Partije', 'swords'], ['jaz', 'Jaz', 'me']];
 const V = { danes: today }, LOAD = { vadba: () => import('./views/train.js'), igraj: () => import('./views/play.js'), partije: () => import('./views/games.js'), jaz: () => import('./views/me.js') };
 let cur = 'danes';
