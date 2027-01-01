@@ -6,7 +6,7 @@ import { isoOf, pct } from '../core/util.js';
 
 const M = {
   tac: () => import('./tactics.js'), mist: () => import('./mistakes.js'), trick: () => import('./lines.js'), rep: () => import('./rep.js'), quiz: () => import('./quiz.js'), end: () => import('./endgame.js'), les: () => import('./lesson.js'), safe: () => import('./safe.js'),
-  jur: () => import('./rush.js'), coord: () => import('./coords.js'), ten: () => import('./ten.js'), game: () => import('./gamestep.js'), play: () => import('./bot.js'), review: () => import('./review.js'), rev: () => import('./review.js'),
+  jur: () => import('./rush.js'), coord: () => import('./coords.js'), ten: () => import('./ten.js'), game: () => import('./gamestep.js'), play: () => import('./bot.js'), review: () => import('./review.js'), rev: () => import('./review.js'), photo: () => import('./photo.js'), plan: () => import('./plan.js'),
 };
 export const preload = ks => Promise.all((ks || Object.keys(M)).map(k => M[k]().catch(() => 0)));
 let opening = false;

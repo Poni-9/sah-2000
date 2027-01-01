@@ -9,6 +9,7 @@ Aplikacija: https://poni-9.github.io/sah-2000/ (telefon, tablica, računalnik; d
 - **Danes**: lekcija za izbrani čas (10–90 min) z določenimi koraki: svoje napake, ena tema taktike, trik ali otvoritev, kratka vaja, partija, popravljanje napak. En gumb vodi od koraka do koraka.
 - **Vadba**: pot taktike (13 stopenj, 17.432 nalog, vsaka enkrat), moje napake, 60 trikov in 8 postavitev, otvoritveni repertoar (421 pozicij po pogostosti), 13 končnic proti računalniku, 23 lekcij šole, juriš, varna poteza, prepoznaj past, prvih 10 potez, koordinate.
 - **Igraj**: nasprotnik Maia igra kot človek z izbranim ratingom (400–2300) in dela človeške napake. Trener opozori pred grobo napako.
+- **Slikaj pozicijo** (Vadba ali Igraj): slika ali posnetek zaslona → šahovnica, popraviš s klikom → načrt z besedami, nato katera figura, šele potem poteza; figure lahko premikaš in igraš naprej. Slika se bere v napravi (`js/core/vision.js`, `js/core/eye.js`). Med partijo proti človeku načrta ne da: pozicijo shrani za po partiji. Združena prejšnja aplikacija Šahtrener.
 - **Partije**: javne partije s chess.com ali Lichessa se najdejo in analizirajo same. Pregled oceni vsako potezo, z besedami pove zakaj, pokaže boljšo varianto in kazen; v »kaj če« premikaš figure obeh strani, nasprotnik odgovarja na svoji ravni.
 - **Jaz**: rating in dejanski tempo do 2000, kje se gubijo točke, koledar, rekordi, tedenski pregled.
 
@@ -25,6 +26,7 @@ Prejšnja različica je v veji `stara-razlicica`.
 - Pogostost trikov in otvoritev: prešteto v 182.583 partijah igralcev 800–1300 iz [odprte zbirke Lichess](https://database.lichess.org) (CC0).
 - Naloge: [zbirka nalog Lichess](https://database.lichess.org/#puzzles) (CC0).
 - Natančnost: umerjena na 328 javnih partijah chess.com z uradno natančnostjo (rating 300–1700), povprečno odstopanje 3,6 točke.
+- Prepoznava figur: mreža s 50.029 utežmi (`js/data/eye.js`), naučena na umetno sestavljenih slikah polj; nabori figur, na katerih se je učila, niso del repozitorija.
 - Raven nasprotnika: umerjena na povprečno izgubo možnosti za zmago v partijah igralcev posameznega ratinga.
 
 ## Obvestila

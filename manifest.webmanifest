@@ -18,6 +18,7 @@
   ],
   "shortcuts": [
     { "name": "Današnja lekcija", "url": "./#danes", "icons": [{ "src": "icons/app3-192.png", "sizes": "192x192" }] },
+    { "name": "Slikaj pozicijo", "url": "./#slikaj", "icons": [{ "src": "icons/app3-192.png", "sizes": "192x192" }] },
     { "name": "Partije", "url": "./#partije", "icons": [{ "src": "icons/app3-192.png", "sizes": "192x192" }] },
     { "name": "Igraj", "url": "./#igraj", "icons": [{ "src": "icons/app3-192.png", "sizes": "192x192" }] }
   ]

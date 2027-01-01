@@ -6,7 +6,7 @@ const read = k => { try { return JSON.parse(localStorage.getItem(k)) || null; } 
 export const DEFAULTS = {
   v: 3, platform: 'chesscom', user: '', liUser: '', liToken: '', rating0: 800, minutes: 45, gemKey: '', gemModel: 'gemini-3.5-flash', autoAn: true, depth: 12,
   look: 'dark', board: 'green', pieces: 'celtic', sound: true, haptic: true, calm: false, coords: true, note: 'fig', autoMs: 900, replyBest: false, warn: true,
-  done: {}, hist: [], day: {}, path: { idx: 0, round: 1, hist: {} }, tr: { r: 0, n: 0, hist: [] }, fails: [], ol: {}, rep: {}, eg: {}, les: {}, best: {}, ten: { n: 0, pass: 0 }, mistakes: [], reviewed: {}, cur: null, prog: null, lesson: null,
+  done: {}, hist: [], day: {}, path: { idx: 0, round: 1, hist: {} }, tr: { r: 0, n: 0, hist: [] }, fails: [], ol: {}, rep: {}, eg: {}, les: {}, best: {}, ten: { n: 0, pass: 0 }, mistakes: [], reviewed: {}, shots: [], cur: null, prog: null, lesson: null,
 };
 // Prenos iz stare različice (ključ »sah2000«). Star zapis ostane nedotaknjen kot varnostna kopija.
 export function migrate(o) {

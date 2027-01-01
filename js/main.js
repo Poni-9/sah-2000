@@ -7,7 +7,7 @@ import * as G from './core/games.js';
 import { checkLesson, dueMist } from './core/plan.js';
 import * as today from './views/today.js';
 
-export const VERSION = '2026.12.30-1'; window.sahVersion = VERSION;
+export const VERSION = '2027.01.01-1'; window.sahVersion = VERSION;
 const TABS = [['danes', 'Danes', 'today'], ['vadba', 'Vadba', 'train'], ['igraj', 'Igraj', 'play'], ['partije', 'Partije', 'swords'], ['jaz', 'Jaz', 'me']];
 const V = { danes: today }, LOAD = { vadba: () => import('./views/train.js'), igraj: () => import('./views/play.js'), partije: () => import('./views/games.js'), jaz: () => import('./views/me.js') };
 let cur = 'danes';
@@ -86,12 +86,12 @@ addEventListener('unhandledrejection', e => { if (/preklicano/.test(e.reason?.me
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); window.__install = e; emit('draw'); });
 
 // ---------- zagon ----------
-const OLD = { napake: ['danes', 'mist'], napredek: ['jaz'], nastavitve: ['jaz', 'settings'], otvoritve: ['vadba', 'lines'], otvoritev: ['vadba', 'lines'] };
+const OLD = { napake: ['danes', 'mist'], napredek: ['jaz'], nastavitve: ['jaz', 'settings'], otvoritve: ['vadba', 'lines'], otvoritev: ['vadba', 'lines'], slikaj: ['vadba', 'photo'] };
 (async () => {
   const h = location.hash.slice(1), o = OLD[h], start = o ? o[0] : TABS.some(t => t[0] === h) ? h : 'danes'; try { history.replaceState({ d: 0 }, '', location.pathname + location.search + (start === 'danes' ? '' : '#' + start)); } catch (e) { /* nič */ }
   if (start !== 'danes') { try { history.replaceState({ d: 0 }, '', location.pathname + location.search); history.pushState({ d: 0, t: start }, '', '#' + start); } catch (e) { /* nič */ } }
   await Promise.race([G.boot(), new Promise(r => setTimeout(r, 400))]); await show(start, { push: false, quiet: true }); document.documentElement.classList.add('up'); if (window.__early) { document.removeEventListener('click', window.__early, true); if (window.__tap?.isConnected) window.__tap.click(); } await G.boot(); checkLesson(); draw(); G.refresh(true);
-  if (o?.[1]) { const F = await import('./play/flow.js'); if (o[1] === 'mist') F.go('mist'); else if (o[1] === 'lines') F.go('trick', { list: 1 }); else if (o[1] === 'settings') (await import('./views/settings.js')).openSettings(); }
+  if (o?.[1]) { const F = await import('./play/flow.js'); if (o[1] === 'mist') F.go('mist'); else if (o[1] === 'lines') F.go('trick', { list: 1 }); else if (o[1] === 'photo') F.go('photo'); else if (o[1] === 'settings') (await import('./views/settings.js')).openSettings(); }
   const idle = window.requestIdleCallback || (f => setTimeout(f, 1200)); idle(async () => { for (const [k, f] of Object.entries(LOAD)) if (!V[k]) try { V[k] = await f(); } catch (e) { /* poskusi ob kliku */ } (await import('./play/flow.js')).preload(['tac', 'mist', 'trick', 'rep', 'play', 'review']); (await import('./core/engine.js')).warm(); });
 })();
 window.sah = { S, G, show, draw, count, dueMist };

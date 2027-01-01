@@ -20,7 +20,7 @@ export async function ccGames(user, max = 40) {
   const urls = list.slice(-3).reverse(), out = [];
   for (const url of urls) {
     if (out.length >= max) break; const m = url === urls[0] ? await json(`${url}?t=${minute()}`, { cache: 'no-store' }).catch(() => json(url).catch(() => ({}))) : await json(url).catch(() => ({}));
-    for (const g of (m.games || []).filter(g => g.rules === 'chess' && g.pgn).reverse()) {
+    for (const g of (m.games || []).filter(g => g.rules === 'chess' && g.pgn && !out.some(x => x.url === g.url)).reverse()) {
       const white = (g.white?.username || '').toLowerCase() === u, me = white ? g.white : g.black, op = white ? g.black : g.white, res = me.result === 'win' ? 'win' : ['checkmated', 'timeout', 'resigned', 'abandoned', 'lose'].includes(me.result) ? 'loss' : 'draw';
       out.push({ url: g.url, src: 'cc', pgn: g.pgn, when: (g.end_time || 0) * 1000, color: white ? 'w' : 'b', result: res, how: res === 'loss' ? me.result : op.result, tc: g.time_class, clock: g.time_control || '', my: me.rating || null, or: op.rating || null, opp: op.username || 'nasprotnik',
         acc: g.accuracies ? { w: g.accuracies.white, b: g.accuracies.black } : null, open: ((g.eco || tag(g.pgn, 'ECOUrl')).split('/openings/')[1] || '').replace(/-\d.*$/, '').replace(/-/g, ' ').trim() });
@@ -44,8 +44,9 @@ export async function liDays(user) {
 }
 export async function liToken(token) { const r = await get('https://lichess.org/api/account', { headers: { Authorization: `Bearer ${token}` } }); return (await r.json()).username; }
 
-export async function gemini(key, model, prompt) {
-  let r; try { r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${enc(model)}:generateContent`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key.trim() }, body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }] }) }); } catch (e) { throw new Error('Ni povezave z Googlom.'); }
+/** image: slika JPEG v base64; json: odgovor naj bo JSON. */
+export async function gemini(key, model, prompt, { image, json: js } = {}) {
+  let r; try { r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${enc(model)}:generateContent`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key.trim() }, body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }, ...(image ? [{ inline_data: { mime_type: 'image/jpeg', data: image } }] : [])] }], ...(js ? { generationConfig: { response_mime_type: 'application/json', temperature: 0 } } : {}) }) }); } catch (e) { throw new Error('Ni povezave z Googlom.'); }
   if (!r.ok) {
     let why = ''; try { why = (await r.json())?.error?.message || ''; } catch (e) { /* brez opisa */ } const k = key.trim();
     const hint = k.startsWith('lip_') ? 'V polju za Gemini ključ je Lichess žeton. Ta spada v polje »Lichess žeton«.' : k.startsWith('sk-') ? 'To je ključ OpenAI (ChatGPT), ne Gemini. Gemini ključ dobiš na aistudio.google.com/apikey.' : r.status === 401 || r.status === 403 || /API key/i.test(why) ? 'Google je ključ zavrnil. Ustvari nov ključ na aistudio.google.com/apikey in ga prilepi brez presledkov.' : r.status === 404 ? `Model »${model}« ne obstaja. V Nastavitvah vpiši veljavno ime modela.` : r.status === 429 ? 'Presežena je brezplačna kvota za danes. Poskusi kasneje.' : 'Preveri ključ in ime modela v Nastavitvah.';

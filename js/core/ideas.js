@@ -3,16 +3,16 @@ import { Chess, legal, passTurn, turnOf, other, VAL, swap, material, pieceCount,
 
 const NOM = { p: 'kmet', n: 'skakač', b: 'lovec', r: 'trdnjava', q: 'dama', k: 'kralj' }, ACC = { p: 'kmeta', n: 'skakača', b: 'lovca', r: 'trdnjavo', q: 'damo', k: 'kralja' }, FEM = { r: 1, q: 1 }, cap = s => s[0].toUpperCase() + s.slice(1);
 const fx = q => q.charCodeAt(0) - 97, ry = q => +q[1] - 1;
-function pcs(fen) { const o = []; fen.split(' ')[0].split('/').forEach((row, i) => { let c = 0; for (const ch of row) { if (ch >= '1' && ch <= '8') { c += +ch; continue; } o.push({ sq: 'abcdefgh'[c] + (8 - i), t: ch.toLowerCase(), c: ch === ch.toLowerCase() ? 'b' : 'w' }); c++; } }); return o; }
+export function pcs(fen) { const o = []; fen.split(' ')[0].split('/').forEach((row, i) => { let c = 0; for (const ch of row) { if (ch >= '1' && ch <= '8') { c += +ch; continue; } o.push({ sq: 'abcdefgh'[c] + (8 - i), t: ch.toLowerCase(), c: ch === ch.toLowerCase() ? 'b' : 'w' }); c++; } }); return o; }
 /** Kmečka struktura ene barve: dvojni, osamljeni in prosti kmetje. */
-function pawns(P, c) {
+export function pawns(P, c) {
   const me = P.filter(p => p.t === 'p' && p.c === c), op = P.filter(p => p.t === 'p' && p.c !== c), cnt = Array(8).fill(0); for (const p of me) cnt[fx(p.sq)]++; const fwd = (a, b) => (c === 'w' ? ry(b) > ry(a) : ry(b) < ry(a));
   return { dbl: cnt.map((n, i) => (n > 1 ? 'abcdefgh'[i] : '')).filter(Boolean), iso: me.filter(p => !cnt[fx(p.sq) - 1] && !cnt[fx(p.sq) + 1]).map(p => p.sq), pass: me.filter(p => !op.some(q => Math.abs(fx(q.sq) - fx(p.sq)) <= 1 && fwd(p.sq, q.sq))).map(p => p.sq) };
 }
-const rights = (fen, c) => { const r = fen.split(' ')[2]; return c === 'w' ? /[KQ]/.test(r) : /[kq]/.test(r); };
+export const rights = (fen, c) => { const r = fen.split(' ')[2]; return c === 'w' ? /[KQ]/.test(r) : /[kq]/.test(r); };
 const reach = (fen, sq, c) => { try { return legal(turnOf(fen) === c ? fen : passTurn(fen)).filter(m => m.from === sq).length; } catch (e) { return 0; } };
-const kingOf = (P, c) => P.find(p => p.t === 'k' && p.c === c)?.sq, mid = q => Math.max(Math.abs(fx(q) - 3.5), Math.abs(ry(q) - 3.5));
-const minorsHome = (P, c) => P.filter(p => p.c === c && 'nb'.includes(p.t) && p.sq[1] === (c === 'w' ? '1' : '8')).length;
+export const kingOf = (P, c) => P.find(p => p.t === 'k' && p.c === c)?.sq, mid = q => Math.max(Math.abs(fx(q) - 3.5), Math.abs(ry(q) - 3.5));
+export const minorsHome = (P, c) => P.filter(p => p.c === c && 'nb'.includes(p.t) && p.sq[1] === (c === 'w' ? '1' : '8')).length;
 const lost = (a, b) => b.filter(x => !a.includes(x));
 /** Ali poteza L[i] napade vrednejšo ali nebranjeno figuro, ki se mora potem umakniti (L[i+1])? */
 function tempo(L, i = 0) { const m = L[i], n = L[i + 1]; if (!m || !n || m.captured || n.captured || m.check || n.piece === 'p' || n.piece === 'k' || n.castle) return null; const hit = legal(passTurn(m.fen)).some(x => x.from === m.last[1] && x.to === n.last[0]); if (!hit) return null; return VAL[n.piece] > VAL[m.piece] || swap(passTurn(m.fen), n.last[0]) > 0 ? { t: n.piece, sq: n.last[0] } : null; }
